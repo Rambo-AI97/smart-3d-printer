@@ -241,6 +241,26 @@ def models_dir():
     return pathlib.Path(os.environ.get("P3D_MODELS_LIB") or pathlib.Path(__file__).resolve().parents[3] / "models")
 
 
+def job_model(jid):
+    """STL/3MF a job was sliced from (job.json "model"; a .scad source maps to its same-stem .stl/.3mf), or None.
+    Basename-only job id; the file must resolve inside the models library (no traversal, no scratch/tmp files)."""
+    jid = pathlib.Path(jid or "").name
+    if not jid or jid.startswith("."):
+        return None
+    try:
+        m = pathlib.Path(json.loads((config.get().jobs / jid / "job.json").read_text()).get("model") or "")
+    except Exception:
+        return None
+    if not m.is_absolute():
+        m = models_dir().parent / m
+    root = models_dir().resolve()
+    for c in ([m] if m.suffix.lower() in (".stl", ".3mf") else []) + [m.with_suffix(".stl"), m.with_suffix(".3mf")]:
+        r = c.resolve()
+        if r.suffix.lower() in (".stl", ".3mf") and r.is_relative_to(root) and r.is_file():
+            return r
+    return None
+
+
 def _slice_info(stl):
     try:
         return json.loads(stl.with_suffix(".slice.json").read_text()).get("msg", "")
@@ -1190,6 +1210,12 @@ class H(BaseHTTPRequestHandler):
             p = config.get().jobs / jid / "preview.png"
             if jid and p.is_file():
                 self.send(p.read_bytes(), "image/png")
+            else:
+                self.send(b"", "text/plain", 404)
+        elif path == "/api/model":  # 3D viewer: the job's STL/3MF, read-only, only from the models library
+            p = job_model(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("job", [""])[0])
+            if p:
+                self.send(p.read_bytes(), "model/stl" if p.suffix.lower() == ".stl" else "model/3mf")
             else:
                 self.send(b"", "text/plain", 404)
         elif path.startswith("/api/print/"):
