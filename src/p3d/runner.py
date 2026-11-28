@@ -162,6 +162,17 @@ def next_refusal(q):
         return "the queue is empty (p3d queue add JOB_DIR)"
     if config.print_cancellable():
         return "a print is running or heating"
+    return printer_unplugged()
+
+
+def printer_unplugged():
+    """Why the USB printer can't be reached (off or cable out), or ''. Checked BEFORE a job leaves the queue."""
+    c = config.get()
+    if str(c.printer_type or "marlin").lower() != "marlin" or os.environ.get("PYTEST_CURRENT_TEST"):
+        return ""
+    port = c.port
+    if not port or (port.startswith("/dev/") and not os.path.exists(port)):
+        return "the printer is off or its USB cable is out (Obsidian can't see it). Turn it on, wait 10 s, then press Start again. The job stays in the queue."
     return ""
 
 

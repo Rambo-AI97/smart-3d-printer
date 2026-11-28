@@ -104,6 +104,7 @@ td,th{border-bottom-color:var(--edge)}
 /* embed: inside an iframe in the Fridge */
 body.embed{background:transparent}body.embed h1{display:none}body.embed main{padding:8px;max-width:none}
 body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:static}
+#ctl .menus{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;width:100%}#ctl details.menu{flex:0 0 auto}#ctl details.menu[open]{flex:1 0 100%}#ctl details.menu summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:99px;border:1px solid var(--edge2);background:var(--accent-soft);color:var(--text);font-size:14px;user-select:none}#ctl details.menu summary::-webkit-details-marker{display:none}#ctl details.menu summary::after{content:"";width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .2s}#ctl details.menu[open] summary::after{transform:translateY(2px) rotate(-135deg)}#ctl details.menu[open] summary{border-color:var(--accent)}#ctl .mi{display:flex;flex-wrap:wrap;align-items:center;padding:4px 0 6px 4px}#ctl button.act.off{display:none}
 </style></head><body><main>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-printer" viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z"/></symbol>
@@ -126,13 +127,8 @@ body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:sta
 <button class="act" id="c-pause" onclick="ctl('/api/pause')"><svg class="ic"><use href="#i-pause"/></svg>Pause</button><button class="act" id="c-resume" onclick="ctl('/api/resume')"><svg class="ic"><use href="#i-play"/></svg>Resume</button>
 <button class="act bad" id="c-stop" onclick="if(confirm('Stop the print? Heaters off, head lifts and parks. This cannot be resumed.'))ctl('/api/cancel')">Stop</button>
 <button class="act go" id="c-next" onclick="if(confirm('Start the next queued print? The bed must be clear.'))ctl('/api/queue/next')">Start next</button>
-<button class="act" id="c-retry" onclick="if(confirm('Reprint '+(CT.retry_name||'the last job')+'? The bed must be clear.'))ctl('/api/retry')">Retry last print</button>
-<button class="act" id="c-level" onclick="if(confirm('Check the bed? The printer homes, heats the bed to 70 C and probes (about 5 minutes). The bed must be empty.'))ctl('/api/level')">Check bed level</button>
-<button class="act" id="c-show" onclick="ctl('/api/level/show')">Last bed mesh</button>
 <button class="act hide" id="c-lstop" style="color:var(--bad);border-color:var(--bad);background:var(--badbg)" onclick="if(confirm('Stop the bed check? The bed heater goes off.'))ctl('/api/level/stop')">Stop bed check</button>
-<button class="act" id="c-cool" onclick="ctl('/api/cooldown')">Cooldown</button>
-<span id="c-fil"><button class="act" id="f-heat" onclick="ctl('/api/fil/heat')">Heat nozzle</button><button class="act" id="f-ext" onclick="ctl('/api/fil/extrude')">Extrude 10</button><button class="act" id="f-ret" onclick="ctl('/api/fil/retract')">Retract 10</button><button class="act" id="f-unl" onclick="ctl('/api/fil/unload')">Unload 80</button><button class="act" id="f-done" onclick="ctl('/api/fil/done')">Heater off</button></span>
-<label class="spl" title="The loaded spool decides the filament used for slicing and the queue spool check">Loaded filament <select id="c-spool" onchange="spoolPick(this)"></select></label></div>
+<div class="menus"><details class="menu"><summary>Print</summary><div class="mi"><button class="act" id="c-retry" onclick="if(confirm('Reprint '+(CT.retry_name||'the last job')+'? The bed must be clear.'))ctl('/api/retry')">Retry last print</button><button class="act" id="c-cool" onclick="ctl('/api/cooldown')">Cooldown</button></div></details><details class="menu" id="c-bed"><summary>Bed</summary><div class="mi"><button class="act" id="c-level" onclick="if(confirm('Check the bed? The printer homes, heats the bed to 70 C and probes (about 5 minutes). The bed must be empty.'))ctl('/api/level')">Check bed level</button><button class="act" id="c-show" onclick="ctl('/api/level/show')">Last bed mesh</button></div></details><details class="menu" id="c-fil"><summary>Filament</summary><div class="mi"><button class="act" id="f-heat" onclick="ctl('/api/fil/heat')">Heat nozzle</button><button class="act" id="f-ext" onclick="ctl('/api/fil/extrude')">Extrude 10</button><button class="act" id="f-ret" onclick="ctl('/api/fil/retract')">Retract 10</button><button class="act" id="f-unl" onclick="ctl('/api/fil/unload')">Unload 80</button><button class="act" id="f-done" onclick="ctl('/api/fil/done')">Heater off</button><label class="spl" title="The loaded spool decides the filament used for slicing and the queue spool check">Loaded filament <select id="c-spool" onchange="spoolPick(this)"></select></label></div></details></div></div>
 <div class="msg" id="m-bar"></div><div class="msg" id="m-task"></div><div id="lvl" class="hide col"><div id="lvl-hd" onclick="lvlTog()"><span id="lvl-ar">&#9656;</span> Bed mesh <span class="s" id="lvl-sum"></span></div><div id="lvl-body"><canvas id="lvl-cv"></canvas><div class="msg" id="lvl-txt"></div></div></div></section>
 <div id="live">
 <section class="card hero">
@@ -469,8 +465,10 @@ async function ctl(url){const m=$('m-bar');m.textContent='...';
   try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),j=await r.json();
     m.textContent=r.status===403?'Not allowed from this device (add its address to control_from in the p3d config)':(j.ok||j.error||'done');
     tick();queueLoad();ctlLoad()}catch(e){m.textContent='failed: '+e}}
+document.addEventListener('toggle',e=>{if(e.target.matches&&e.target.matches('details.menu')&&e.target.open)document.querySelectorAll('details.menu[open]').forEach(d=>{if(d!==e.target)d.open=false})},true);
 async function ctlLoad(){try{CT=await (await fetch('/api/controls',{cache:'no-store'})).json();
   for(const[k,id]of[['pause','c-pause'],['resume','c-resume'],['stop','c-stop'],['next','c-next'],['retry','c-retry'],['level','c-level'],['show','c-show'],['cooldown','c-cool']]){const b=$(id);b.disabled=!CT[k];b.title=CT[k]?'':(CT.why[k]||'')}
+  for(const id of['c-pause','c-resume','c-stop','c-next'])$(id).classList.toggle('off',$(id).disabled);
   $('c-lstop').classList.toggle('hide',!CT.lstop);
   const PC=(CT.printer||{}).caps||[];for(const[cap,id]of[['level','c-level'],['level','c-show'],['level','c-cool'],['pause','c-pause']])$(id).classList.toggle('hide',!PC.includes(cap));
   spoolFill(CT.spools);
