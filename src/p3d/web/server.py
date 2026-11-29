@@ -971,7 +971,7 @@ def fil_cmd(action):
     _FIL["msg"] = "working..." if action != "done" else "heater off..."
     _FIL["proc"].stdin.write(line + "\n"); _FIL["proc"].stdin.flush()
     return {"extrude": "extruding 10 mm", "retract": "retracting 10 mm", "unload": "unloading 80 mm: pull the filament out when it stops",
-            "done": "heater off"}[action]
+            "done": "stopped, heater off"}[action]
 
 
 def cooldown_start():

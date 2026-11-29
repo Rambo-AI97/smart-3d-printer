@@ -1,7 +1,7 @@
 """Filament change session: heat the nozzle, then extrude / retract on command, heater off when done.
 
 Usage: p3d filament [--temp 240]      (default: print temp of the active spool's material)
-Reads commands on stdin, one per line:  extrude MM | retract MM | done
+Reads commands on stdin, one per line:  extrude MM | retract MM | done | stop (stop/done also abort heating or a move)
 Opens the serial port ONCE (opening it resets the board), so the nozzle stays hot between moves.
 Heater off after `done`, end of input, an error, or 10 idle minutes. Refuses to move below 180 C.
 """
@@ -25,6 +25,18 @@ def default_temp():
         return 240
 
 
+class Stop(Exception):
+    pass
+
+
+def check_stop():
+    """Non-blocking: a 'stop' or 'done' line on stdin aborts heating or a move (pull it out early)."""
+    while select.select([sys.stdin], [], [], 0)[0]:
+        line = sys.stdin.readline()
+        if not line or line.split()[:1] in (["stop"], ["done"]):
+            raise Stop()
+
+
 def say(msg):
     print(msg, flush=True)
 
@@ -40,7 +52,9 @@ def heat(ser, temp):
         say(f"  nozzle {t:.0f} / {temp} C")
         if t >= temp - 3:
             return
-        time.sleep(2)
+        for _ in range(4):
+            check_stop()
+            time.sleep(.5)
     raise RuntimeError("nozzle did not reach temperature in 10 minutes")
 
 
@@ -49,8 +63,13 @@ def move(ser, kind, mm):
     e = mm if kind == "extrude" else -mm
     say(f"{kind} {mm:.0f} mm...")
     talk(ser, "M83")
-    talk(ser, f"G1 E{e:.1f} F{FEED[kind]}", wait=120)
-    talk(ser, "M400", wait=120)
+    done, step = 0.0, 5.0                          # 5 mm steps: Stop takes effect within ~2 s
+    while done < mm:
+        d = min(step, mm - done)
+        talk(ser, f"G1 E{d if e > 0 else -d:.1f} F{FEED[kind]}", wait=60)
+        talk(ser, "M400", wait=60)
+        done += d
+        check_stop()
     say(f"ready ({kind}ed {mm:.0f} mm)")
 
 
@@ -61,6 +80,7 @@ def main(temp=None):
     with config.open_serial(timeout=2) as ser:
         time.sleep(3); ser.write(b"\n"); time.sleep(.5); ser.reset_input_buffer()
         try:
+          try:
             heat(ser, temp)
             say("ready: extrude / retract / done")
             last = time.time()
@@ -74,7 +94,7 @@ def main(temp=None):
                 p = line.split()
                 if not p:
                     continue
-                if p[0] == "done":
+                if p[0] in ("done", "stop"):
                     break
                 if p[0] in FEED:
                     move(ser, p[0], p[1] if len(p) > 1 else 10)
@@ -83,6 +103,8 @@ def main(temp=None):
                     say(f"unknown command: {p[0]}")
             else:
                 say("idle 10 minutes")
+          except Stop:
+            say("stopped")
         finally:
             for c in ("M104 S0", "M18 E"):
                 try:
