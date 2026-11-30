@@ -8,7 +8,7 @@ Heater off after `done`, end of input, an error, or 10 idle minutes. Refuses to 
 import re, select, sys, time
 
 from . import config
-from .level import talk
+from .level import talk, bed_temp
 
 TEMPS = {"pla": 210, "petg": 240, "tpu": 225}
 IDLE = 600
@@ -46,9 +46,7 @@ def heat(ser, temp):
     talk(ser, f"M104 S{temp}")
     end = time.time() + 600
     while time.time() < end:
-        line = " ".join(talk(ser, "M105", wait=10))
-        m = re.search(r"T:\s*([\d.]+)", line)
-        t = float(m.group(1)) if m else 0
+        t = bed_temp(ser, "T")   # reads the 'ok T:..' line too (talk() drops it: nozzle showed 0 forever, 2026-11-29)
         say(f"  nozzle {t:.0f} / {temp} C")
         if t >= temp - 3:
             return

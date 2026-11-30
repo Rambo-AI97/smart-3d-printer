@@ -119,14 +119,14 @@ def save(grid, span):
         w.writerow([time.strftime("%Y-%m-%d %H:%M"), round(span, 3), " | ".join(" ".join(f"{v:+.3f}" for v in r) for r in grid)])
 
 
-def bed_temp(ser):
-    """Current bed temperature. The 'ok' line itself carries the temps on Marlin, so read it too; retry (first reply after connect can be empty)."""
+def bed_temp(ser, key="B"):
+    """Current bed (key 'B') or nozzle (key 'T') temperature. The 'ok' line itself carries the temps on Marlin, so read it too; retry (first reply after connect can be empty)."""
     for _ in range(5):
         ser.write(b"M105\n")
         end = time.time() + 5
         while time.time() < end:
             l = ser.readline().decode(errors="replace")
-            m = re.search(r"B:\s*([\d.]+)", l)
+            m = re.search(rf"(?<![A-Z]){key}:\s*([\d.]+)", l)
             if m:
                 t, stop = float(m.group(1)), time.time() + 2
                 while not l.startswith("ok") and time.time() < stop:   # eat the trailing 'ok' so the next command lines up
