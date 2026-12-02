@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-(nothing yet)
+**Prototyping** (see docs/proto.md)
+- `p3d make` / `p3d build` record a version per good slice (`--design`, `--note`); `p3d verdict` / `p3d rate` write the outcome back. New `p3d proto` (new, list, show, try, learn, note, diff, restore, best, fits, import).
+- Fit memory: `p3d fit add|lookup`, with `FIT:` warnings when a parameter is at or beyond a known tight/fail value.
+- Seam: `--seam aligned|back|nearest|random` and `--looks` (back seam + scarf joint) on slice/make/build; `p3d seam JOB` plots where each layer's outer wall starts.
+- Rate tags `seam`, `fit`, `function`, `strength`, `looks` with advice.
+- `p3d mcp`: stdio MCP server (optional extra `p3d[mcp]`, also in `p3d[all]`).
 
 ## 2.0.0 (2026-11-25)
 

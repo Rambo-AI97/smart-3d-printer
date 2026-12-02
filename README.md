@@ -69,6 +69,7 @@ Every print is logged with its settings, so the Stats tab can tell you whether a
 | `p3d orient` | Which side down? Scores every stable face for supports, bed contact, height and strength |
 | `p3d coupon` | Will it fit? Slices only the critical section as a minutes-long test print |
 | `p3d build` | Parametric parts in Python ([build123d](https://github.com/gumyr/build123d)): fillets, countersunk screws, nut pockets, snap fits, print-in-place hinges, threads |
+| `p3d proto` / `p3d fit` / `p3d seam` / `p3d mcp` | Prototype versions that record what changed and what each try taught, fit memory per joint and material, seam control (`--seam`, `--looks`) with a seam picture, and an MCP server: see [Prototyping](docs/proto.md) |
 
 Try it: `p3d sheet examples/shelf_bracket.py`. Library and workflow: [Shape workflow](docs/shapes.md).
 
@@ -84,6 +85,7 @@ Try it: `p3d sheet examples/shelf_bracket.py`. Library and workflow: [Shape work
 ## More
 
 - [Command reference](docs/commands.md): every command, and how the smart parts work
+- [Prototyping](docs/proto.md): versions, fit memory, seams, MCP server
 - [Shape workflow](docs/shapes.md): design sheet, build123d parts library, `p3d build`
 - [Data recorded](docs/data.md): log columns, per-print samples, where files live
 - [Calibration](docs/calibration.md): which tests, in which order

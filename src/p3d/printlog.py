@@ -28,7 +28,7 @@ FIELDS = ["date", "name", "status", "est_min", "actual_min", "grams", "filament"
           # added 2026-11-25: print tracker (see tracker.py). state: check|passed|failed|cancelled|reopened; old rows leave these empty
           "state", "reprint_of", "request", "who", "verdict", "verdict_date", "verdict_tags", "verdict_note"]
 ISSUES = ["stringing", "adhesion", "warping", "layer-shift", "blobs", "under-extrusion", "over-extrusion",
-          "supports", "first-layer", "spaghetti", "other"]
+          "supports", "first-layer", "spaghetti", "seam", "fit", "function", "strength", "looks", "other"]
 PRINTED = ("done", "failed", "cancelled")
 PLATES = ("cool", "eng", "hot", "textured", "supertack")
 PLATE_OF = {"Cool Plate": "cool", "Engineering Plate": "eng", "High Temp Plate": "hot", "Smooth PEI Plate": "hot",
@@ -152,6 +152,11 @@ def log_job(gcode, status, actual_min, source="p3d", extra=None):
         pass
     append(row)
     try:
+        from . import proto
+        proto.on_printed(pathlib.Path(gcode).parent.name)
+    except Exception:
+        pass
+    try:
         from . import fridge
         fridge.on_job_logged(row)
     except Exception:
@@ -216,6 +221,11 @@ def cmd_rate(rating=None, issues=None, note=None, job=None):
             tracker.rating_verdict(last, rating)
         except SystemExit:
             pass
+    try:
+        from . import proto, tracker as _t
+        proto.on_rated(_t.job_id(last), rating, tags)
+    except Exception:
+        pass
     print(f"rated {last['name']}: rating={last.get('rating') or '-'} issues={last.get('issues') or '-'} notes={last.get('notes') or '-'}")
     from . import insights
     for t, step in insights.next_steps([x for x in (last.get("issues") or "").split(",") if x]):

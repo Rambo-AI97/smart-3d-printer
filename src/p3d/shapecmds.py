@@ -53,5 +53,9 @@ def cmd_build(a):
     stl = gate(src.with_suffix(".stl"), a)   # same pre-slice check as make
     a.model, a.keep_orient = str(stl), not a.orient
     final = cli.cmd_slice(a)
+    from . import proto
+    proto.record_make(a, src, final)
     from .shot import shot
-    print("shot:", shot([pathlib.Path(final).parent]))
+    out = shot([pathlib.Path(final).parent])
+    print("shot:", out)
+    return final, out

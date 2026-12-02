@@ -5,7 +5,7 @@ Reads commands on stdin, one per line:  extrude MM | retract MM | done | stop (s
 Opens the serial port ONCE (opening it resets the board), so the nozzle stays hot between moves.
 Heater off after `done`, end of input, an error, or 10 idle minutes. Refuses to move below 180 C.
 """
-import re, select, sys, time
+import select, sys, time
 
 from . import config
 from .level import talk, bed_temp

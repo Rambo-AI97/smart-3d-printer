@@ -77,6 +77,11 @@ def set_verdict(ident, verdict, tags=None, note="", ssh=True):
         kw["notes"] = note
     r = printlog.update_row(r, **kw) or r
     _log_line(f"verdict {verdict} {r.get('name')} {','.join(tags)} {note}")
+    try:
+        from . import proto
+        proto.on_verdict(job_id(r), verdict, tags, note or "")
+    except Exception:
+        pass
     _sync_request(r, ssh=ssh)
     return r
 

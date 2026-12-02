@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, config, machines, runner
+from . import __version__, config, machines, runner, seam as _seam
 from .config import FINAL, print_running, read_state
 
 
@@ -217,7 +217,7 @@ def _gcode_from_3mf(bundle, dest):
 
 
 def slice_model(model, quality="standard", filament="pla", supports=False, brim=False, walls=None, infill=None,
-                keep_orient=False, proc_extra=None, tag=""):
+                keep_orient=False, proc_extra=None, tag="", seam=None, looks=False):
     """Orca CLI slice into a new job dir. Returns (job_dir, final_gcode, info dict). Exits on failure."""
     c = cfg()
     orca = _need("Orca Slicer", c.orca)
@@ -242,6 +242,8 @@ def slice_model(model, quality="standard", filament="pla", supports=False, brim=
     if infill:
         proc["sparse_infill_density"] = f"{infill}%"
         proc["sparse_infill_pattern"] = "gyroid"
+    seam_keys = _seam.settings(seam, looks)
+    proc.update(seam_keys)
     proc.update(proc_extra or {})
     pj = out / "process.json"
     pj.write_text(json.dumps(proc))
@@ -282,7 +284,9 @@ def slice_model(model, quality="standard", filament="pla", supports=False, brim=
                                               **({"bundle": str(bundle)} if bundle and bundle.exists() else {}), "settings": {
         "quality": quality, "filament": filament, "supports": bool(supports),
         "brim": brim if brim and not isinstance(brim, bool) else bool(brim), "walls": walls,
-        "infill": infill, "keep_orient": bool(keep_orient)}}))
+        "infill": infill, "keep_orient": bool(keep_orient),
+        **({"seam": seam} if seam else {}), **({"looks": True} if looks else {})}}))
+    info["seam_problems"] = _seam.verify(final, seam_keys)
     try:
         from . import preview
         preview.make(model, out / "preview.png")
@@ -295,8 +299,11 @@ def cmd_slice(a):
     model = pathlib.Path(a.model).expanduser().resolve()
     if not model.exists():
         sys.exit(f"no such model: {model}")
-    out, final, info = slice_model(model, a.quality, a.filament, a.supports, a.brim, a.walls, a.infill, a.keep_orient)
+    out, final, info = slice_model(model, a.quality, a.filament, a.supports, a.brim, a.walls, a.infill, a.keep_orient,
+                                   seam=getattr(a, "seam", None), looks=getattr(a, "looks", False))
     print(final)
+    for p in info.get("seam_problems", []):
+        print("SEAM WARNING:", p)
     print(f"time {info.get('estimated printing time (normal mode)')}, "
           f"{info.get('total filament used [g]')} g, layer {info.get('layer_height')} mm, "
           f"nozzle {info.get('nozzle_temperature')} / bed {info.get('bed_temperature')} C")
@@ -350,13 +357,17 @@ def cmd_make(a):
     stl = gate(stl, a)          # pre-slice check (+ --auto-orient); exits on FAIL unless --force
     a.model, a.keep_orient = str(stl), not a.orient
     final = cmd_slice(a)
+    from . import proto
+    proto.record_make(a, _scad_src(a.name), final)
     from .shot import shot
-    print("shot:", shot([pathlib.Path(final).parent]))
+    out = shot([pathlib.Path(final).parent])
+    print("shot:", out)
+    return final, out
 
 
 def cmd_build(a):
     from .shapecmds import cmd_build as f
-    f(a)
+    return f(a)
 
 
 def cmd_sheet(a):
@@ -663,6 +674,10 @@ def A(*flags, **kw):
 
 from .eng.commands import COMMANDS as ENG_COMMANDS, MAKE_ARGS  # noqa: E402  (light: no geometry imports)
 
+SEAM = A("--seam", choices=list(_seam.POSITIONS), help="seam position (Orca seam_position)")
+LOOKS = A("--looks", action="store_true", help="best-looking seam: back + scarf joint")
+DESIGN = A("--design", help="prototype design name for p3d proto (default: file name without _vN)")
+NOTE = A("--note", help="what changed and why (stored with the prototype version)")
 QUAL = A("-q", "--quality", default="standard", choices=["draft", "standard", "fine"])
 def default_filament():
     """Active spool's material, else config 'filament', else pla."""
@@ -718,7 +733,7 @@ COMMANDS = {
          [A("model"), QUAL, FIL, A("--supports", action="store_true"), A("--brim", nargs="?", const=True, type=float, default=False, metavar="MM", help="brim (optional width mm, default 5)"),
           A("--walls", type=int, help="perimeters (strong parts: 5-6)"),
           A("--infill", type=int, help="percent, gyroid"),
-          A("--keep-orient", action="store_true", help="don't auto-rotate (part already laid out for strength)")]),
+          A("--keep-orient", action="store_true", help="don't auto-rotate (part already laid out for strength)"), SEAM, LOOKS]),
         ("scad", cmd_scad, "OpenSCAD part -> STL + preview PNG",
          [A("file", help="NAME in models/scad, or a path"), A("-D", action="append", help="param=value (repeat)"),
           A("--view", action="append", help="extra -D only for the preview, e.g. 'part=\"assembly\"'")]),
@@ -726,7 +741,7 @@ COMMANDS = {
          [A("name"), A("-D", action="append", help="param=value (repeat)"), QUAL, FIL,
           A("--supports", action="store_true"), A("--brim", nargs="?", const=True, type=float, default=False, metavar="MM", help="brim (optional width mm, default 5)"),
           A("--walls", type=int), A("--infill", type=int),
-          A("--orient", action="store_true", help="let the slicer auto-rotate"), *MAKE_ARGS]),
+          A("--orient", action="store_true", help="let the slicer auto-rotate"), SEAM, LOOKS, DESIGN, NOTE, *MAKE_ARGS]),
         ("sheet", cmd_sheet, "design sheet JPG (front/side/top/iso, mm, thinnest wall, context) BEFORE slicing",
          [A("model", help="models/py/NAME.py, NAME, or an .stl"), A("--context", choices=["mantel", "wall", "shelf"]),
           A("-o", "--out")]),
@@ -734,7 +749,7 @@ COMMANDS = {
          [A("name"), QUAL, FIL, A("--supports", action="store_true"),
           A("--brim", nargs="?", const=True, type=float, default=False, metavar="MM", help="brim (optional width mm, default 5)"),
           A("--walls", type=int), A("--infill", type=int),
-          A("--orient", action="store_true", help="let the slicer auto-rotate"), *MAKE_ARGS]),
+          A("--orient", action="store_true", help="let the slicer auto-rotate"), SEAM, LOOKS, DESIGN, NOTE, *MAKE_ARGS]),
         ("shot", cmd_shot, "small labelled JPG of job previews (to send to a phone)",
          [A("items", nargs="+", help="job dirs, gcode, stl/scad or png"), A("-o", "--out")]),
         ("model", cmd_model, "any .glb/.obj/.fbx/.stl -> solid printable STL (Blender)",
@@ -821,6 +836,9 @@ if (config.CONFIG_DIR / "presets.json").exists():  # Godot game presets: only li
 
 from . import tracker as _tracker  # noqa: E402  (verdict, tracker, reopen, request)
 COMMANDS["Tracker"] = _tracker.commands(A)
+
+from . import proto as _proto  # noqa: E402  (proto, fit, seam, mcp)
+COMMANDS["Prototype"] = _proto.commands(A)
 
 
 def build():

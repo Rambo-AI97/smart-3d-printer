@@ -13,6 +13,11 @@ ADVICE = {
     "over-extrusion": "p3d calib flow (lower the ratio)",
     "supports": "re-slice with other support settings (tree vs none); p3d inspect shows the support share",
     "spaghetti": "p3d level --hot 70, p3d calib firstlayer; use --brim for tall or thin parts",
+    "seam": "re-slice with --looks (seam back + scarf joint) or --seam back; p3d seam JOB shows where the seams landed",
+    "fit": "p3d fit lookup JOINT --material M for known good values; p3d fit add JOINT VALUE tight|loose|good after testing",
+    "function": "check the requirements: p3d proto show NAME; change one parameter with p3d proto try NAME -D K=V --note T",
+    "strength": "more walls (--walls 5), orient the layers across the load (p3d orient), p3d stress for a check",
+    "looks": "try p3d make --looks (back seam + scarf joint), a finer layer height or a different orientation",
     "other": "add a note: p3d rate --note \"...\"",
 }
 TRACKED = ["layer_mm", "nozzle_set", "nozzle_first", "bed_first", "bed_other", "outer_speed", "inner_speed", "travel_speed",

@@ -22,6 +22,7 @@
 | | `p3d model FILE` / `p3d game PRESET` | any .glb/.obj/.fbx/.stl → solid printable STL (Blender); a Godot game model by preset |
 | | `p3d inspect JOB_DIR\|FILE.gcode` | where the time and filament go, plus slice advice (brim, supports, heavy settings, placement, spool) |
 | | `p3d pack NAME` | upload pack for Printables (STL, source, render) |
+| | `p3d proto ...` / `p3d fit add\|lookup` / `p3d seam JOB` / `p3d mcp` | prototype versions, fit memory, seam picture, MCP server: see [Prototyping](proto.md); `--seam`/`--looks` on slice, make, build |
 | | `p3d recover JOB [--from-layer N \| --z MM]` | continue a failed print from its last good layer (writes a job, never prints) |
 | | `p3d addon MODEL --on-z MM [--x --y]` | slice a model to print on top of an existing part (writes a job, never prints) |
 | Engineer | `p3d check MODEL.stl\|NAME [--multi]` | pre-slice gate (also runs inside `p3d make`, `--force` overrides): watertight, bodies, thin walls, empty layers, overhang, bed fit; PASS/WARN/FAIL |
