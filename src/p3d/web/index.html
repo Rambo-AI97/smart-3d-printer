@@ -105,6 +105,12 @@ td,th{border-bottom-color:var(--edge)}
 body.embed{background:transparent}body.embed h1{display:none}body.embed main{padding:8px;max-width:none}
 body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:static}
 #ctl .menus{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;width:100%}#ctl details.menu{flex:0 0 auto}#ctl details.menu[open]{flex:1 0 100%}#ctl details.menu summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:99px;border:1px solid var(--edge2);background:var(--accent-soft);color:var(--text);font-size:14px;user-select:none}#ctl details.menu summary::-webkit-details-marker{display:none}#ctl details.menu summary::after{content:"";width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .2s}#ctl details.menu[open] summary::after{transform:translateY(2px) rotate(-135deg)}#ctl details.menu[open] summary{border-color:var(--accent)}#ctl .mi{display:flex;flex-wrap:wrap;align-items:center;padding:4px 0 6px 4px}#ctl button.act.off{display:none}
+.ptc{display:grid;gap:3px;text-align:left;background:var(--glass2);color:var(--fg);border:1px solid var(--edge);border-radius:16px;padding:10px 14px;font:inherit;cursor:pointer;min-width:150px;max-width:260px}.ptc.on{border-color:var(--accent);background:var(--accent-soft)}.ptc .m{color:var(--muted);font-size:12px}
+#pt-list{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}.pt-req div{display:flex;gap:8px;font-size:14px;padding:2px 0}.pt-req span{color:var(--muted)}
+.pt-cnt{display:flex;gap:8px;flex-wrap:wrap}.pt-cnt div{flex:1;min-width:60px;background:var(--glass2);border:1px solid var(--edge);border-radius:12px;padding:6px 10px}.pt-cnt b{font-size:22px;display:block}.pt-cnt span{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.pt-ls{margin-top:8px;font-size:14px}.pt-ls div{padding:2px 0}.pt-pc span{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:3px 8px;font-size:12px;font-family:ui-monospace,monospace}
+.pt-fit{padding:8px 0;border-bottom:1px solid var(--edge)}.pt-fit:last-of-type{border-bottom:0}#pt textarea{background:rgba(15,13,20,.5);color:var(--fg);border:1px solid var(--edge);border-radius:12px;padding:8px;font:inherit;font-size:14px;width:100%}
+#pt .fm{grid-template-columns:1fr}#pt,#pt-det,#pt .card{min-width:0;max-width:100%}#pt-tl{max-width:100%}.pt-pc span{word-break:break-all}
 </style></head><body><main>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-printer" viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z"/></symbol>
@@ -201,6 +207,14 @@ body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:sta
 <div class="msg" id="up-m-pm">.stl .3mf .obj .zip up to 100 MB. It is sliced with the loaded filament, standard quality; check the card in Models, then add it to the queue.</div></section>
 <section class="card"><div class="lab">Models: slice with the loaded filament and add to the queue (never starts a print)</div><div class="msg" id="pm-fil"></div><div class="msg" id="m-pm"></div><div id="pm-list" class="pcards">–</div></section>
 </div>
+<div id="pt" class="hide">
+<section class="card"><div class="row" style="align-items:center;justify-content:space-between"><div class="lab">Prototypes (never starts or queues a print)</div><button class="act" style="margin:0" onclick="ptNew()">+ New prototype</button></div>
+<div class="msg" id="pt-msg"></div>
+<div id="pt-new" class="hide"><div class="fm"><label>Name (a-z 0-9 _)<input type="text" id="pt-n" placeholder="wallet"></label><label>Goal<input type="text" id="pt-g"></label><label>Requirements, one per line<textarea id="pt-r" rows="3"></textarea></label><label>Material<select id="pt-m"><option>petg</option><option>pla</option><option>tpu</option></select></label></div><button class="act go" onclick="ptCreate()">Create</button></div>
+<div id="pt-list" style="margin-top:10px">-</div></section>
+<div id="pt-det"></div>
+<section class="card"><div class="lab">Fits: which clearance worked</div><div id="pt-fits">-</div></section>
+</div>
 <div id="kn" class="hide">
 <section class="card"><div class="lab">Knowledge: rules, filament guide, lessons, ideas (hub files)</div><div class="chips" id="kn-tabs"></div>
 <div class="row" style="margin-top:10px"><button class="act" id="kn-edit" onclick="knEdit()">Edit</button><button class="act go hide" id="kn-save" onclick="knSave()">Save</button><button class="act hide" id="kn-cancel" onclick="knCancel()">Cancel</button></div>
@@ -284,15 +298,15 @@ async function logs(){try{const rows=await (await fetch('/api/log',{cache:'no-st
   $('log').innerHTML=rows.map(r=>`<tr><td>${(r.date||'').slice(5,16)}</td><td>${(r.name||'').replace(/[<>&]/g,'')}</td><td class="s-${r.status}">${r.status}</td><td>${r.actual_min||D}</td></tr>`).join('')||'<tr><td colspan=4>no prints yet</td></tr>'}catch(e){}}
 
 let curTab='live',histLoaded=0,H=null;
-const GROUPS={live:['live'],prints:['pq','pm','ph'],tracker:['tr','rq'],charts:['stats','hist'],notes:['ideas','kn']},
-  LABEL={tr:'Tracker',rq:'Requests',pq:'Queue',pm:'Models',ph:'Past prints',stats:'Charts',hist:'History',ideas:'Ideas',kn:'Knowledge'},LASTSUB={tracker:'tr',prints:'pq',charts:'stats',notes:'ideas'},
-  ALIAS={queue:'pq',models:'pm',past:'ph',charts:'stats',history:'hist',knowledge:'kn',tracker:'tr',requests:'rq',prints:'pq',notes:'ideas',stats:'stats'};
+const GROUPS={live:['live'],prints:['pq','pm','pt','ph'],tracker:['tr','rq'],charts:['stats','hist'],notes:['ideas','kn']},
+  LABEL={tr:'Tracker',rq:'Requests',pq:'Queue',pm:'Models',pt:'Prototypes',ph:'Past prints',stats:'Charts',hist:'History',ideas:'Ideas',kn:'Knowledge'},LASTSUB={tracker:'tr',prints:'pq',charts:'stats',notes:'ideas'},
+  ALIAS={queue:'pq',models:'pm',proto:'pt',prototypes:'pt',past:'ph',charts:'stats',history:'hist',knowledge:'kn',tracker:'tr',requests:'rq',prints:'pq',notes:'ideas',stats:'stats'};
 function tab(t){curTab=t;const grp=Object.keys(GROUPS).find(g=>GROUPS[g].includes(t))||'live';if(grp!=='live')LASTSUB[grp]=t;
   for(const g in GROUPS)$('tg-'+g).classList.toggle('on',g===grp);
-  for(const k of['live','hist','stats','ideas','pq','ph','pm','kn','tr','rq'])$(k).classList.toggle('hide',k!==t);
+  for(const k of['live','hist','stats','ideas','pq','ph','pm','pt','kn','tr','rq'])$(k).classList.toggle('hide',k!==t);
   const sb=$('sub');sb.classList.toggle('hide',grp==='live');sb.innerHTML=grp==='live'?'':GROUPS[grp].map(k=>`<button class="${k===t?'on':''}" onclick="tab('${k}')">${LABEL[k]}</button>`).join('');
   history.replaceState(null,'',location.pathname+location.search+(t==='live'?'':'#'+t));
-  if(t==='tr'){trLoad()}else if(t==='rq'){rqLoad()}else if(t==='hist'){loadHist()}else if(t==='stats'){loadStats()}else if(t==='ideas'){loadIdeas()}else if(t==='pq'){pqLoad()}else if(t==='ph'){phLoad()}else if(t==='pm'){pmLoad()}else if(t==='kn'){knLoad()}else chart()}
+  if(t==='tr'){trLoad()}else if(t==='rq'){rqLoad()}else if(t==='hist'){loadHist()}else if(t==='stats'){loadStats()}else if(t==='ideas'){loadIdeas()}else if(t==='pq'){pqLoad()}else if(t==='ph'){phLoad()}else if(t==='pm'){pmLoad()}else if(t==='pt'){ptLoad()}else if(t==='kn'){knLoad()}else chart()}
 const COL={};let T={};
 function theme(){const cs=getComputedStyle(document.documentElement),g=k=>cs.getPropertyValue('--'+k).trim();
   Object.assign(T,{line:g('line'),mute:g('mute'),fg:g('fg')});Object.assign(COL,{done:g('ok'),cancelled:g('warn'),failed:g('bad'),acc:g('acc'),noz:g('noz')})}theme();
@@ -595,8 +609,88 @@ async function rqLoad(){let l;try{l=await (await fetch('/api/requests',{cache:'n
     <div style="display:grid;gap:6px"><div class="hd"><span class="nm">${esc(q.title)}</span><span class="pill ${q.state}">${q.state.replace('_',' ')}</span></div>
     <div class="mt">note #${esc(q.note)}${q.who?' · '+esc(q.who):''}${q.time?' · '+fmtMin(q.time):''}${q.grams?' · '+q.grams+' g':''}</div>
     ${q.change_text?`<div class="mt">asked for a change: ${esc(q.change_text)}</div>`:''}${q.error?`<div class="mt">${esc(q.error)}</div>`:''}</div></div>`).join('')||'<span class="msg">no requests yet</span>'}
+// ---- prototypes ----
+let PT={list:[],name:'',d:null,sel:null,fits:null,more:false,edit:false,msg:''};
+const PTC={best:'var(--gold)',pass:'var(--mint)',fail:'var(--rose)',printed:'var(--sky)',draft:'var(--muted)',abandoned:'var(--muted)'};
+async function ptLoad(){
+  try{PT.list=(await (await fetch('/api/proto',{cache:'no-store'})).json()).designs||[];
+    PT.fits=await (await fetch('/api/proto/fits',{cache:'no-store'})).json()}catch(e){$('pt-msg').textContent='load failed: '+e;return}
+  if(!PT.name||!PT.list.some(x=>x.name===PT.name)){const l=[...PT.list].sort((a,b)=>(b.last_created||'').localeCompare(a.last_created||''));PT.name=l.length?l[0].name:'';PT.sel=null}
+  await ptDesign()}
+async function ptDesign(){
+  PT.d=null;if(PT.name){try{PT.d=await (await fetch('/api/proto/design?name='+encodeURIComponent(PT.name),{cache:'no-store'})).json()}catch(e){}}
+  if(PT.d&&PT.d.versions){const vs=PT.d.versions;if(!vs.some(v=>v.id===PT.sel)){const b=vs.find(v=>v.id===PT.d.design.best);PT.sel=b?b.id:(vs.length?vs[vs.length-1].id:null)}}
+  ptDraw()}
+function ptPick(n){PT.name=n;PT.sel=null;PT.more=false;PT.edit=false;ptDesign()}
+function ptNew(){$('pt-new').classList.toggle('hide')}
+async function ptPost(body,after){
+  const m=$('pt-msg');m.textContent='...';
+  try{const r=await fetch('/api/proto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),j=await r.json();
+    m.textContent=r.status===403?'Not allowed from this device (add its address to control_from in the p3d config)':(j.ok||j.error||'done');
+    if(j.ok){if(after)after();await ptLoad()}}catch(e){m.textContent='failed: '+e}}
+function ptCreate(){const name=$('pt-n').value.trim();
+  ptPost({action:'new',name,goal:$('pt-g').value.trim(),reqs:$('pt-r').value.split('\n'),material:$('pt-m').value},()=>{PT.name=name;PT.sel=null;$('pt-new').classList.add('hide');$('pt-n').value=$('pt-g').value=$('pt-r').value=''})}
+function ptSel(id){PT.sel=id;PT.more=false;PT.edit=false;ptDraw()}
+function ptSaveNote(){ptPost({action:'note',name:PT.name,v:PT.sel,text:$('pt-nt').value},()=>{PT.edit=false})}
+function ptLearn(k){const i=$('pt-li'),t=i.value.trim();if(!t)return;ptPost({action:'learn',name:PT.name,v:PT.sel,[k]:[t]},()=>{i.value=''})}
+function ptBest(){ptPost({action:'best',name:PT.name,v:PT.sel})}
+function ptTimeline(vs){
+  const step=64,pad=34,W=pad*2+step*Math.max(vs.length-1,0),y0=92,pos={};vs.forEach((v,i)=>pos[v.id]=pad+i*step);
+  let s=`<svg id="pt-svg" width="${W}" height="170" viewBox="0 0 ${W} 170" role="img" aria-label="version timeline">`,lastLab=-99;
+  vs.forEach((v,i)=>{if(v.parent&&pos[v.parent]!=null){const a=pos[v.parent],b=pos[v.id],adj=i>0&&vs[i-1].id===v.parent;
+    if(adj)s+=`<line x1="${a+13}" y1="${y0}" x2="${b-13}" y2="${y0}" style="stroke:var(--edge2)" stroke-width="2"/>`;
+    else{const h=Math.min(70,18+Math.abs(b-a)/5);s+=`<path d="M${a} ${y0-13} C${a} ${y0-13-h*1.3} ${b} ${y0-13-h*1.3} ${b} ${y0-13}" fill="none" style="stroke:var(--accent)" stroke-width="2" stroke-dasharray="4 3"/>`}}});
+  vs.forEach((v,i)=>{const x=pos[v.id],st=v.status||'draft',c=PTC[st]||PTC.draft,on=v.id===PT.sel;
+    s+=`<g class="ptn" data-id="${esc(v.id)}" style="cursor:pointer">`;
+    if(on)s+=`<circle cx="${x}" cy="${y0}" r="19" fill="none" style="stroke:var(--accent)" stroke-width="2"/>`;
+    s+=`<rect x="${x-24}" y="${y0-26}" width="48" height="110" fill="transparent"/>`;
+    if(st==='best')s+=`<polygon points="${[0,1,2,3,4,5,6,7,8,9].map(k=>{const r=k%2?6:15,a=-Math.PI/2+k*Math.PI/5;return(x+r*Math.cos(a)).toFixed(1)+','+(y0+r*Math.sin(a)).toFixed(1)}).join(' ')}" style="fill:${c};stroke:var(--bg)" stroke-width="1"/>`;
+    else s+=`<circle cx="${x}" cy="${y0}" r="11" style="fill:${st==='draft'||st==='abandoned'?'none':c};stroke:${c}" stroke-width="2.5"${st==='abandoned'?' stroke-dasharray="3 2"':''}/>`;
+    if(v.rating!=null){const r=Math.max(0,Math.min(5,Math.round(+v.rating)));for(let k=0;k<5;k++)s+=`<circle cx="${x-12+k*6}" cy="${y0+24}" r="2.3" style="fill:${k<r?'var(--gold)':'var(--edge)'}"/>`}
+    s+=`<text x="${x}" y="${y0+48}" text-anchor="middle" font-size="12" font-weight="${on?700:500}" style="fill:${on?'var(--fg)':'var(--muted)'}">${esc(v.id)}</text>`;
+    if(x-lastLab>=76){lastLab=x;s+=`<text x="${x}" y="${y0+64}" text-anchor="middle" font-size="10" style="fill:var(--muted)">${esc((v.created||'').slice(5,10))}</text>`}
+    s+='</g>'});
+  return s+'</svg>'}
+function ptFits(){const g=(PT.fits&&PT.fits.groups)||[];if(!g.length)return'<span class="msg">no fit data yet</span>';
+  const FC={good:'var(--mint)',tight:'var(--gold)',loose:'var(--sky)',fail:'var(--rose)'};
+  return g.map(f=>{const rs=f.rows,vals=rs.map(r=>+r.value),mn=Math.min(...vals),mx=Math.max(...vals),span=(mx-mn)||1,lo=mn-span*.12,hi=mx+span*.12,X=v=>20+(v-lo)/(hi-lo)*320,good=rs.filter(r=>r.result==='good').map(r=>+r.value),cnt={};
+    let s=`<svg viewBox="0 0 360 74" width="100%" style="max-width:520px;display:block" role="img">`;
+    if(good.length){const a=Math.min(...good),b=Math.max(...good);s+=`<rect x="${X(a)-(b===a?7:0)}" y="8" width="${Math.max(b===a?14:X(b)-X(a),14)}" height="48" rx="6" style="fill:var(--mint);opacity:.18"/>`}
+    s+=`<line x1="14" y1="40" x2="346" y2="40" style="stroke:var(--edge2)" stroke-width="2"/>`;
+    rs.forEach(r=>{const k=(+r.value).toFixed(3),n=cnt[k]=(cnt[k]||0)+1,x=X(+r.value);
+      s+=`<circle cx="${x}" cy="${40+(n>1?(n%2?1:-1)*Math.ceil((n-1)/2)*12:0)}" r="5.5" style="fill:${FC[r.result]||'var(--muted)'};stroke:var(--bg)" stroke-width="1.5"><title>${esc(r.value+' '+r.result+(r.design?' · '+r.design+' '+(r.version||''):'')+(r.note?' · '+r.note:''))}</title></circle>`});
+    s+=`<text x="${X(mn)}" y="70" text-anchor="middle" font-size="10" style="fill:var(--muted)">${esc(+mn.toFixed(3))}</text>`;
+    if(mx!==mn)s+=`<text x="${X(mx)}" y="70" text-anchor="middle" font-size="10" style="fill:var(--muted)">${esc(+mx.toFixed(3))}</text>`;
+    return`<div class="pt-fit"><div><b>${esc(f.joint)}</b> <span class="pill">${esc(f.material||'any')}</span></div>${s}</svg><div class="msg">${esc(f.recommend)}</div></div>`}).join('')
+  +`<div class="leg"><i style="background:var(--mint)"></i>good<i style="background:var(--gold)"></i>tight<i style="background:var(--sky)"></i>loose<i style="background:var(--rose)"></i>fail</div>`}
+function ptDraw(){
+  $('pt-list').innerHTML=PT.list.map(x=>`<button class="ptc${x.name===PT.name?' on':''}" data-name="${esc(x.name)}"><b>${esc(x.name)}</b>${x.best?` <span class="pill passed">&#9733; ${esc(x.best)}</span>`:''}<span class="m">${esc(x.goal||'no goal yet')}</span><span class="m">${x.count} version${x.count===1?'':'s'} · ${esc(x.material||'?')}</span></button>`).join('')||'<span class="msg">no prototypes yet</span>';
+  $('pt-list').querySelectorAll('.ptc').forEach(b=>b.onclick=()=>ptPick(b.dataset.name));
+  const box=$('pt-det'),D=PT.d;
+  if(!D||!D.design){box.innerHTML='';$('pt-fits').innerHTML=ptFits();return}
+  const d=D.design,vs=D.versions,n=(f)=>vs.filter(f).length,learned=vs.reduce((a,v)=>a+(v.learned||[]).length,0),lost=vs.reduce((a,v)=>a+(v.lost||[]).length,0);
+  let h=`<section class="card"><div class="lab">${esc(d.name)} · ${esc(d.material||'')}</div><div style="margin:4px 0 8px">${esc(d.goal||'')}</div>`
+   +((d.requirements||[]).length?`<div class="pt-req">${d.requirements.map(r=>`<div><span>&#9675;</span>${esc(r)}</div>`).join('')}</div>`:'')+`</section>`
+   +`<section class="card"><div class="pt-cnt"><div><b>${vs.length}</b><span>versions</span></div><div><b style="color:var(--mint)">${n(v=>v.status==='pass'||v.status==='best')}</b><span>passes</span></div><div><b style="color:var(--rose)">${n(v=>v.status==='fail')}</b><span>fails</span></div><div><b style="color:var(--mint)">${learned}</b><span>learned</span></div><div><b style="color:var(--rose)">${lost}</b><span>lost</span></div></div>`
+   +`<div id="pt-tl" style="overflow-x:auto;margin-top:8px">${ptTimeline(vs)}</div><div class="leg"><i style="background:var(--gold)"></i>best<i style="background:var(--mint)"></i>pass<i style="background:var(--rose)"></i>fail<i style="background:var(--sky)"></i>printed<i style="background:var(--muted)"></i>draft<span style="margin-left:10px">dashed arc = branch</span></div></section>`;
+  const v=vs.find(x=>x.id===PT.sel);
+  if(v){const pc=Object.entries(v.param_changes||{}),shown=PT.more?pc:pc.slice(0,12),f=x=>x==null?'-':(typeof x==='number'?+x.toFixed(4):x);
+    h+=`<section class="card"><div class="row" style="align-items:center"><b style="font-size:20px">${esc(v.id)}</b><span class="pill ${v.status==='pass'||v.status==='best'?'passed':v.status==='fail'?'failed':v.status==='printed'?'printing':''}">${v.status==='best'?'&#9733; ':''}${esc(v.status||'draft')}</span>${v.rating!=null?`<span class="stars">${'&#9733;'.repeat(Math.max(0,Math.min(5,Math.round(+v.rating))))}</span>`:''}</div>`
+     +`<div class="m" style="color:var(--muted);font-size:13px;margin:4px 0">${esc(v.created||'')} · ${esc(v.source||'')}${v.parent?' · from '+esc(v.parent):''}</div>`
+     +(PT.edit?`<textarea id="pt-nt" rows="3" style="width:100%">${esc(v.note||'')}</textarea><div class="row"><button class="act go" onclick="ptSaveNote()">Save note</button><button class="act" onclick="PT.edit=false;ptDraw()">Cancel</button></div>`
+       :`<div style="margin:6px 0">${v.note?esc(v.note):'<span class="msg">no note</span>'} <button class="act" style="margin:0;padding:3px 10px" onclick="PT.edit=true;ptDraw()">Edit note</button></div>`)
+     +((v.issues||[]).length?`<div class="chips">${v.issues.map(i=>`<span class="pill failed">${esc(i)}</span>`).join('')}</div>`:'')
+     +((v.learned||[]).length?`<div class="pt-ls">${v.learned.map(t=>`<div style="color:var(--mint)"><b>+</b> <span style="color:var(--fg)">${esc(t)}</span></div>`).join('')}</div>`:'')
+     +((v.lost||[]).length?`<div class="pt-ls">${v.lost.map(t=>`<div style="color:var(--rose)"><b>&minus;</b> <span style="color:var(--fg)">${esc(t)}</span></div>`).join('')}</div>`:'')
+     +(pc.length?`<div class="lab" style="margin-top:8px">Changed (${pc.length})</div><div class="chips pt-pc">${shown.map(([k,a])=>`<span>${esc(k)} ${esc(f(a[0]))}&rarr;${esc(f(a[1]))}</span>`).join('')}${pc.length>12?`<button class="act" style="margin:0;padding:2px 10px" onclick="PT.more=!PT.more;ptDraw()">${PT.more?'less':'+'+(pc.length-12)+' more'}</button>`:''}</div>`:'')
+     +((v.jobs||[]).length?`<div class="msg">jobs: ${v.jobs.map(j=>esc(typeof j==='string'?j:(j.id||JSON.stringify(j)))).join(', ')}</div>`:'')
+     +`<div class="row" style="margin-top:10px"><input type="text" id="pt-li" placeholder="learned or lost line"><button class="act go" style="margin:0" onclick="ptLearn('learned')">+ learned</button><button class="act bad" style="margin:0" onclick="ptLearn('lost')">&minus; lost</button></div>`
+     +`<div class="row" style="margin-top:8px"><button class="act" style="margin:0"${v.status==='best'?' disabled':''} onclick="ptBest()">&#9733; Mark best</button></div></section>`}
+  box.innerHTML=h;$('pt-fits').innerHTML=ptFits();
+  const tl=$('pt-tl');tl.querySelectorAll('.ptn').forEach(g=>g.onclick=()=>ptSel(g.dataset.id));
+  const idx=vs.findIndex(x=>x.id===PT.sel);if(idx>=0){tl.scrollLeft=Math.max(0,34+idx*64-tl.clientWidth/2)}}
 tick();ctlLoad();setInterval(ctlLoad,3000);logs();queueLoad();setInterval(queueLoad,10000);setInterval(()=>{if(curTab==='pq')pqLoad()},10000);setInterval(tick,3000);{const qs=new URLSearchParams(location.search);if(qs.get('embed')==='1')document.body.classList.add('embed');
-const want=(qs.get('tab')||location.hash.slice(1)).toLowerCase(),id=ALIAS[want]||want;if(['hist','stats','ideas','pq','ph','pm','kn','tr','rq'].includes(id))tab(id)}
+const want=(qs.get('tab')||location.hash.slice(1)).toLowerCase(),id=ALIAS[want]||want;if(['hist','stats','ideas','pq','ph','pm','pt','kn','tr','rq'].includes(id))tab(id)}
 fetch('/api/features').then(r=>r.json()).then(f=>{let ch=0;if(!f.fridge){GROUPS.tracker=['tr'];ch=1}if(!f.knowledge){GROUPS.notes=['ideas'];ch=1}if(ch)tab(curTab)}).catch(()=>{});
 setInterval(()=>{if(curTab==='tr')trLoad();if(curTab==='rq')rqLoad()},10000);setInterval(logs,30000);addEventListener('resize',()=>{if(curTab==='live')chart()});
 </script></body></html>

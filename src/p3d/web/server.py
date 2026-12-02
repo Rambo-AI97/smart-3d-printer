@@ -1146,6 +1146,89 @@ def queue_edit(b, remove=False):
     return "moved"
 
 
+# ---- prototypes (proto.py / fits.py) ----
+def _quiet(fn, *a):
+    """Run a proto function that prints/sys.exits: (ok, message)."""
+    import contextlib, io
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            r = fn(*a)
+        return True, buf.getvalue().strip(), r
+    except SystemExit as e:
+        return False, str(e.code if e.code not in (None, 0, 1) else buf.getvalue().strip() or "refused"), None
+
+
+def proto_list():
+    from .. import proto
+    out = []
+    for n in proto.designs():
+        ok, _, d = _quiet(proto.load_design, n)
+        if not ok:
+            continue
+        vs = proto.versions(n)
+        out.append({"name": n, "goal": d.get("goal", ""), "material": d.get("material", ""), "best": d.get("best"),
+                    "count": len(vs), "last_status": vs[-1].get("status") if vs else "", "last_created": (vs[-1].get("created") if vs else d.get("created")) or ""})
+    return {"designs": out}
+
+
+def proto_design(name):
+    from .. import proto
+    if not re.fullmatch(r"[a-z0-9_]+", name or ""):
+        return None
+    ok, _, d = _quiet(proto.load_design, name)
+    if not ok:
+        return None
+    vs = []
+    for v in proto.versions(name):
+        v = {k: x for k, x in v.items() if k not in ("source_text", "text", "code", "scad")}
+        for k, x in list(v.items()):
+            if isinstance(x, str) and len(x) > 2000:
+                v[k] = x[:2000]
+        vs.append(v)
+    return {"design": d, "versions": vs}
+
+
+def proto_fits():
+    from .. import fits
+    rs = fits.rows()
+    groups = {}
+    for r in rs:
+        groups.setdefault((r.get("joint", ""), r.get("material", "")), []).append(r)
+    out = [{"joint": j, "material": m, "rows": g, "recommend": fits.recommend(g, j)} for (j, m), g in sorted(groups.items())]
+    return {"groups": out}
+
+
+def proto_post(b):
+    from .. import proto
+    act = b.get("action")
+    name = str(b.get("name") or "")
+    if not re.fullmatch(r"[a-z0-9_]+", name):
+        return {"error": "name: lowercase letters, digits, underscore only"}, 400
+    lines = lambda x: [str(t).strip()[:300] for t in (x or []) if str(t).strip()]
+    if act == "new":
+        mat = str(b.get("material") or "petg").lower()
+        if mat not in ("petg", "pla", "tpu"):
+            return {"error": "material: petg | pla | tpu"}, 400
+        if (proto.root() / name / "design.json").exists():
+            return {"error": f"{name} already exists"}, 409
+        ok, out, _ = _quiet(proto.new_design, name, str(b.get("goal") or "")[:500], lines(b.get("reqs")), mat)
+        return ({"ok": f"created {name}"}, 200) if ok else ({"error": out}, 409)
+    if act == "note":
+        ok, out, v = _quiet(proto.set_note, name, str(b.get("v") or ""), str(b.get("text") or "")[:2000])
+        return ({"ok": f"{v['id']}: note saved"}, 200) if ok else ({"error": out}, 409)
+    if act == "learn":
+        L, X = lines(b.get("learned")), lines(b.get("lost"))
+        if not (L or X):
+            return {"error": "nothing to add"}, 400
+        ok, out, v = _quiet(proto.learn, name, str(b.get("v") or "") or None, L, X)
+        return ({"ok": f"{v['id']}: {len(v['learned'])} learned, {len(v['lost'])} lost"}, 200) if ok else ({"error": out}, 409)
+    if act == "best":
+        ok, out, v = _quiet(proto.set_best, name, str(b.get("v") or ""))
+        return ({"ok": f"{name}: best is {v['id']}"}, 200) if ok else ({"error": out}, 409)
+    return {"error": "action: new | note | learn | best"}, 400
+
+
 class H(BaseHTTPRequestHandler):
     def send(self, body, ctype, code=200):
         self.send_response(code)
@@ -1187,6 +1270,13 @@ class H(BaseHTTPRequestHandler):
                 self.send(b"", "text/plain", 404)
         elif path == "/api/filament":
             self.send(json.dumps(loaded_filament()).encode(), "application/json")
+        elif path == "/api/proto":
+            self.send(json.dumps(proto_list()).encode(), "application/json")
+        elif path == "/api/proto/design":
+            r = proto_design(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0])
+            self.send(json.dumps(r).encode() if r else b'{"error":"no such design"}', "application/json", 200 if r else 404)
+        elif path == "/api/proto/fits":
+            self.send(json.dumps(proto_fits()).encode(), "application/json")
         elif path == "/api/models":
             self.send(json.dumps(model_list()).encode(), "application/json")
         elif path == "/api/model.png":
@@ -1281,7 +1371,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0]
         if path not in ("/api/cancel", "/api/pause", "/api/pause/remove", "/api/resume", "/api/queue/next",
-                        "/api/queue/move", "/api/verdict",
+                        "/api/queue/move", "/api/verdict", "/api/proto",
                         "/api/queue/remove", "/api/queue/add", "/api/models/slice", "/api/models/delete", "/api/ideas", "/api/retry",
                         "/api/cooldown", "/api/level", "/api/level/show", "/api/level/stop", "/api/knowledge/save", "/api/spool", "/api/upload", "/api/upload/link",
                         "/api/fil/heat", "/api/fil/extrude", "/api/fil/retract", "/api/fil/unload", "/api/fil/done"):
@@ -1394,6 +1484,9 @@ class H(BaseHTTPRequestHandler):
                     return self.reply({"ok": queue_add(self.body())})
                 except runner.Refuse as e:
                     return self.reply({"error": str(e)}, 409)
+            if path == "/api/proto":
+                r, code = proto_post(self.body())
+                return self.reply(r, code)
             if path == "/api/models/delete":
                 try:
                     return self.reply({"ok": model_delete(self.body())})
