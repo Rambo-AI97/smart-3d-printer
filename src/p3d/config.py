@@ -203,7 +203,20 @@ class Config:
 
     @property
     def scad(self):
+        _x_auth()
         return _tool(self.raw.get("openscad")) or shutil.which("openscad") or ""
+
+
+def _x_auth():
+    """OpenSCAD PNG export needs the X server. A process started outside the desktop login (systemd-run, ssh)
+    has DISPLAY but no XAUTHORITY -> empty PNG + segfault. Pick up GNOME's Xwayland auth file (new name each boot)."""
+    if os.environ.get("XAUTHORITY"):
+        return
+    import glob
+    auth = sorted(glob.glob(f"/run/user/{os.getuid()}/.mutter-Xwaylandauth.*"), key=os.path.getmtime)
+    if auth:
+        os.environ["XAUTHORITY"] = auth[-1]
+        os.environ.setdefault("DISPLAY", ":0")
 
 
 def _whole(x):
