@@ -47,6 +47,9 @@ DEFAULTS = {
     "quips_file": "",        # funny lines for alerts: "[print_start]" / "[print_done]" / "[print_failed]" headers, one line each
     "web_port": 8765,
     "web_host": "0.0.0.0",
+    "camera_device": "",     # webcam for the Live tab, e.g. /dev/video0 (empty = first USB webcam found)
+    "camera_size": [1280, 720],
+    "camera_fps": 10,
     "cancel_from": [],       # extra IPs allowed to POST /api/cancel (localhost always is), e.g. a home server
     "control_from": [],      # extra IPs allowed to POST the other control endpoints (pause, resume, queue, ideas); cancel_from counts too
     "ideas_file": "",        # print-ideas board (Markdown, hand-editable); default <data_dir>/../ideas.md

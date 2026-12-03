@@ -4,7 +4,7 @@ allowed from localhost and config `cancel_from` / `control_from` IPs only."""
 import csv, datetime, json, os, pathlib, re, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .. import config, fridge, ideas, insights, pause, printers, printlog, runner, spools, tracker
+from .. import camera, config, fridge, ideas, insights, pause, printers, printlog, runner, spools, tracker
 
 PAGE = pathlib.Path(__file__).resolve().parent / "index.html"
 DATA = config.get().data
@@ -15,6 +15,12 @@ def read_state():
     if s.get("status") in ("printing", "paused") and not config.print_running():
         s["stale"] = True  # sender died without a final state
     return s
+
+
+def cam():
+    c = config.get()
+    w, h = (list(c.camera_size) + [1280, 720])[:2]
+    return camera.get(c.camera_device, int(w), int(h), int(c.camera_fps))
 
 
 def job_dir(s):
@@ -1238,6 +1244,24 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def cam_stream(self):
+        """Live MJPEG (multipart) stream; ends when the viewer leaves, the camera then idles off."""
+        c = cam()
+        seq, img = c.wait_frame(0)
+        if img is None:
+            return self.send(c.error.encode() or b"no picture", "text/plain", 503)
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            while img is not None:
+                self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(img) + img + b"\r\n")
+                self.wfile.flush()
+                seq, img = c.wait_frame(seq)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
+
     def do_GET(self):
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
@@ -1261,6 +1285,16 @@ class H(BaseHTTPRequestHandler):
                 except Exception:
                     pass
             self.send(json.dumps(s).encode(), "application/json")
+        elif path == "/api/cam":
+            self.send(json.dumps(cam().status()).encode(), "application/json")
+        elif path == "/api/cam.jpg":
+            img = cam().snapshot()
+            if img:
+                self.send(img, "image/jpeg")
+            else:
+                self.send(cam().error.encode() or b"no picture", "text/plain", 503)
+        elif path == "/api/cam.mjpg":
+            self.cam_stream()
         elif path == "/api/preview.png":
             d = job_dir(read_state())
             p = d / "preview.png" if d else None

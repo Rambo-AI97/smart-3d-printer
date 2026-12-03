@@ -124,6 +124,8 @@ body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:sta
 <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
 <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
 <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+<symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+<symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
 <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></symbol>
 </defs></svg>
 <h1><span class="t"><svg class="ic"><use href="#i-printer"/></svg>Printer</span> <span id="upd">connecting...</span></h1>
@@ -154,6 +156,10 @@ body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:sta
 
   </div>
 </section>
+<section class="card hide" id="camcard"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><div class="lab"><svg class="ic"><use href="#i-cam"/></svg> Camera</div>
+  <div><button class="act" id="cam-tg" onclick="camPaused=!camPaused;camSync()" style="margin:0 6px 0 0;padding:6px 12px"></button><button class="act" onclick="camFull()" style="margin:0;padding:6px 12px"><svg class="ic"><use href="#i-full"/></svg>Full screen</button></div></div>
+  <img id="cam" alt="printer camera" style="display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:12px;margin-top:10px" onerror="camErr()">
+  <div class="msg" id="cam-msg"></div></section>
 <section class="card"><div class="lab">Print queue (approved jobs)</div><div id="queue" style="margin-top:6px">–</div>
   <button class="act" id="b-next" onclick="if(confirm('Start the next queued print? The bed must be clear.'))post('/api/queue/next','m-q')">Start next print</button><div class="msg" id="m-q"></div></section>
 <section class="card">
@@ -305,7 +311,7 @@ function tab(t){curTab=t;const grp=Object.keys(GROUPS).find(g=>GROUPS[g].include
   for(const g in GROUPS)$('tg-'+g).classList.toggle('on',g===grp);
   for(const k of['live','hist','stats','ideas','pq','ph','pm','pt','kn','tr','rq'])$(k).classList.toggle('hide',k!==t);
   const sb=$('sub');sb.classList.toggle('hide',grp==='live');sb.innerHTML=grp==='live'?'':GROUPS[grp].map(k=>`<button class="${k===t?'on':''}" onclick="tab('${k}')">${LABEL[k]}</button>`).join('');
-  history.replaceState(null,'',location.pathname+location.search+(t==='live'?'':'#'+t));
+  history.replaceState(null,'',location.pathname+location.search+(t==='live'?'':'#'+t));if(typeof camSync==='function')camSync();
   if(t==='tr'){trLoad()}else if(t==='rq'){rqLoad()}else if(t==='hist'){loadHist()}else if(t==='stats'){loadStats()}else if(t==='ideas'){loadIdeas()}else if(t==='pq'){pqLoad()}else if(t==='ph'){phLoad()}else if(t==='pm'){pmLoad()}else if(t==='pt'){ptLoad()}else if(t==='kn'){knLoad()}else chart()}
 const COL={};let T={};
 function theme(){const cs=getComputedStyle(document.documentElement),g=k=>cs.getPropertyValue('--'+k).trim();
@@ -375,6 +381,15 @@ async function queueLoad(){try{const q=await (await fetch('/api/queue',{cache:'n
   $('queue').innerHTML=q.map(e=>`<div class="idea">${e.job?`<img class="qth" loading="lazy" src="/api/job/${encodeURIComponent(e.job)}/preview.png" alt="" onerror="this.style.visibility='hidden'">`:''}<span><b>${e.n}.</b> ${esc(jn(e.name))} <span style="color:var(--mute)">${esc(e.note)}</span></span></div>`).join('')||'queue is empty';$('b-next').disabled=!q.length}catch(e){}}
 // ---- queue page, past prints page ----
 const pic=(j,name)=>j?`<img loading="lazy" src="/api/job/${encodeURIComponent(j)}/preview.png" alt="" onclick="zoom(this.src,'${encodeURIComponent(name||'')}')">`:'<div class="ph">no picture</div>';
+let camPaused=false,camOk=false;
+function camSync(){const img=$('cam'),on=camOk&&!camPaused&&curTab==='live'&&document.visibilityState==='visible';
+  $('cam-tg').innerHTML=camPaused?'<svg class="ic"><use href="#i-play"/></svg>Watch':'<svg class="ic"><use href="#i-pause"/></svg>Stop';
+  if(on&&!img.dataset.on){img.dataset.on=1;$('cam-msg').textContent='';img.src='/api/cam.mjpg?t='+Date.now()}
+  else if(!on&&img.dataset.on){delete img.dataset.on;img.removeAttribute('src');$('cam-msg').textContent=camPaused?'Camera stopped (saves phone data).':''}}
+function camErr(){const img=$('cam');if(!img.dataset.on)return;delete img.dataset.on;$('cam-msg').textContent='Camera not answering, retrying...';setTimeout(camSync,5000)}
+function camFull(){const img=$('cam');(img.requestFullscreen||img.webkitRequestFullscreen||(()=>zoom('/api/cam.jpg?t='+Date.now(),'Camera'))).call(img)}
+fetch('/api/cam').then(r=>r.json()).then(c=>{camOk=c.available;$('camcard').classList.toggle('hide',!camOk);camSync()}).catch(()=>{});
+document.addEventListener('visibilitychange',camSync);
 function zoom(src,name){if(!src)return;$('lb-img').src=src;$('lb-t').textContent=decodeURIComponent(name||'');$('lb').showModal()}
 const mins=m=>{m=Math.round(+m);return m>=60?Math.floor(m/60)+' h '+(m%60)+' min':m+' min'};
 let LOADED={material:'',source:''};
