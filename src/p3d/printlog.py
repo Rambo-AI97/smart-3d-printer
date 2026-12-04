@@ -221,6 +221,9 @@ def cmd_rate(rating=None, issues=None, note=None, job=None):
             tracker.rating_verdict(last, rating)
         except SystemExit:
             pass
+    if tags:
+        from . import tracker as _tk
+        _tk._keep_photos(last, "rated", tags)
     try:
         from . import proto, tracker as _t
         proto.on_rated(_t.job_id(last), rating, tags)

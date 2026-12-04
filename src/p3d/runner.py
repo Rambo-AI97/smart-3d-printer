@@ -45,6 +45,17 @@ def job_meta(g):
         return {}
 
 
+def set_timelapse_park(g, on=True):
+    """Mark a job for --timelapse-park (the sender reads job.json). Returns the extra minutes it will add (~2 s per layer)."""
+    g = pathlib.Path(g)
+    f = g.parent / "job.json"
+    meta = job_meta(g)
+    meta["timelapse_park"] = bool(on)
+    f.write_text(json.dumps(meta, indent=1))
+    from . import sender
+    return round((sender.header_info(g) or 0) * sender.PARK_SECONDS / 60, 1) if on else 0
+
+
 def end_cooldown_if_idle():
     """After a job the p3d-print unit stays active for the cooldown (heaters already off): stop it so a new print can start.
     Returns True if a cooldown was stopped. A running/heating job is never touched."""
@@ -243,6 +254,8 @@ def cmd_queue(a):
                 raise Refuse("p3d queue add JOB_DIR|FILE.gcode [--note TEXT]")
             q_save(q_add(q, a.arg, a.note or "", getattr(a, "pause_at_layer", None) or []))
             p = q[-1].get("pause_at")
+            if getattr(a, "timelapse_park", False):
+                print(f"timelapse-park on: adds about {set_timelapse_park(q[-1]['gcode'])} min")
             print(f"queued #{len(q)}: {q[-1]['name']}" + (f"  (pauses before layer {', '.join(map(str, p))})" if p else ""))
             from . import advisor
             print(advisor.report(q[-1]["gcode"]))

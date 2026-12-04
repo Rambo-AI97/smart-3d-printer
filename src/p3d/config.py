@@ -50,6 +50,11 @@ DEFAULTS = {
     "camera_device": "",     # webcam for the Live tab, e.g. /dev/video0 (empty = first USB webcam found)
     "camera_size": [1280, 720],
     "camera_fps": 10,
+    "camera_photos": True,   # job photos: start, every layer, first layer, end, failed, paused (needs the dashboard running; see docs/camera.md)
+    "camera_ping_first_layer": True,  # ntfy photo after layer 1 with a Pause button
+    "camera_ping_done": True,         # ntfy photo when the plate is ready to clear / the print failed
+    "camera_park_xy": [],    # --timelapse-park: where the head waits while the photo is taken; empty = the bed's far corner
+    "dashboard_url": "",     # base URL used in ntfy action buttons (e.g. http://myhost:8765); empty = found at run time
     "cancel_from": [],       # extra IPs allowed to POST /api/cancel (localhost always is), e.g. a home server
     "control_from": [],      # extra IPs allowed to POST the other control endpoints (pause, resume, queue, ideas); cancel_from counts too
     "ideas_file": "",        # print-ideas board (Markdown, hand-editable); default <data_dir>/../ideas.md
@@ -295,10 +300,25 @@ def quip(event, pick=None):
     return (pick or random.choice)(got) if got else ""
 
 
-def _post(url, title, msg, tags, actions=None, priority=None):
+def _hdr(text):
+    """A header value: one line, latin-1 only (ntfy reads headers as text)."""
+    return " ".join(str(text).split()).encode("latin-1", "replace").decode("latin-1")
+
+
+def _post(url, title, msg, tags, actions=None, priority=None, attach=None):
+    """attach: path of a JPEG; it becomes the body (PUT) and the message moves into the Message header."""
     c = get()
-    req = urllib.request.Request(url, data=msg.encode(), method="POST",
-                                 headers={"Title": title, "Tags": tags})
+    if attach:
+        try:
+            body = pathlib.Path(attach).read_bytes()
+        except OSError:
+            attach = None
+    if attach:
+        req = urllib.request.Request(url, data=body, method="PUT", headers={
+            "Title": _hdr(title), "Tags": tags, "Filename": pathlib.Path(attach).name, "Message": _hdr(msg)})
+    else:
+        req = urllib.request.Request(url, data=msg.encode(), method="POST",
+                                     headers={"Title": title, "Tags": tags})
     if actions:
         req.add_header("Actions", actions)
     if priority:
@@ -315,7 +335,7 @@ def _post(url, title, msg, tags, actions=None, priority=None):
         return False
 
 
-def notify(title, msg, tags="printer", actions=None, urgent=False, now=None, quip_event=None):
+def notify(title, msg, tags="printer", actions=None, urgent=False, now=None, quip_event=None, attach=None):
     """ntfy push if ntfy_url is set. Never raises. actions: ntfy action-button string, e.g. 'http, Resume, URL, method=POST'.
     urgent=True (done, cool, failed, needs attention) also posts to urgent_ntfy_url with Priority 5, only inside urgent_hours.
     quip_event: put a funny line from quips_file above the facts (same line on both topics).
@@ -327,10 +347,10 @@ def notify(title, msg, tags="printer", actions=None, urgent=False, now=None, qui
     q = quip(quip_event) if quip_event else ""
     if q:
         msg = f"{q}\n\n{msg}"
-    ok = _post(c.ntfy_url, title, msg, tags, actions) if c.ntfy_url else False
+    ok = _post(c.ntfy_url, title, msg, tags, actions, attach=attach) if c.ntfy_url else False
     if urgent and urgent_allowed(now):
         if c.urgent_ntfy_url:
-            ok = _post(c.urgent_ntfy_url, title, msg, tags, actions, priority=5) or ok
+            ok = _post(c.urgent_ntfy_url, title, msg, tags, actions, priority=5, attach=attach) or ok
         if c.voice_url:
             ok = speak(spoken(title, msg, q)) or ok
     return ok
@@ -416,8 +436,11 @@ def reach_ip():
 
 
 def web_base():
-    """Dashboard URL for ntfy action buttons: Tailscale address, else the LAN address, else localhost (found at run time)."""
-    return f"http://{reach_ip() or 'localhost'}:{get().web_port}"
+    """Dashboard URL for ntfy action buttons: config dashboard_url, else Tailscale address, else the LAN address, else localhost (found at run time)."""
+    c = get()
+    if c.dashboard_url:
+        return str(c.dashboard_url).rstrip("/")
+    return f"http://{reach_ip() or 'localhost'}:{c.web_port}"
 
 
 # ---------- serial port access ----------

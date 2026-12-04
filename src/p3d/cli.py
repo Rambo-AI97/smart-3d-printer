@@ -65,9 +65,33 @@ _start_unit = runner.start_unit
 
 def cmd_print(a):
     try:
+        if a.timelapse_park:
+            g = runner.resolve_gcode(a.gcode)
+            print(f"timelapse-park: head parks for each layer photo, adds about {runner.set_timelapse_park(g)} min")
         print(runner.start(a.gcode, force=a.force, pause_at=a.pause_at_layer or [], confirm_z=a.confirm_z))
     except runner.Refuse as e:
         sys.exit(str(e))
+
+
+def cmd_cam(a):
+    from . import camshots
+    st = config.read_state()
+    if a.action == "frames":
+        d = config.get().jobs / pathlib.Path(a.job or st.get("job_id") or "").name
+        if not a.job and not st.get("job_id") or not d.is_dir():
+            sys.exit("job folder not found (p3d cam frames JOB)")
+        fr = camshots.frames(d)
+        for f in fr:
+            print(f"{f['file']:32} {f['time']}  layer {f['layer'] or '-'}")
+        print(f"{len(fr)} photo(s) in {camshots.cam_dir(d)}")
+        return
+    d = st.get("job_dir") if st.get("job_dir") and pathlib.Path(st["job_dir"]).is_dir() else None
+    if not d:
+        d = config.get().shots
+    p = camshots.snap(d, a.tag) if camshots.enabled() else None
+    if not p:
+        sys.exit("no photo: the dashboard (p3d web) must be running with a camera, and camera_photos on")
+    print(p)
 
 
 def cmd_pause(a):
@@ -703,7 +727,8 @@ COMMANDS = {
          [A("gcode", help="FILE.gcode or a job folder"),
           A("--force", action="store_true", help="print even if the active spool has too little filament"),
           A("--pause-at-layer", type=int, action="append", metavar="N", help="pause before layer N (magnets, colour swap); repeat"),
-          A("--confirm-z", action="store_true", help="recover/add-on job: I put the nozzle on the part top (manual Z)")]),
+          A("--confirm-z", action="store_true", help="recover/add-on job: I put the nozzle on the part top (manual Z)"),
+          A("--timelapse-park", action="store_true", help="park the head out of view for each layer photo (about 2 s per layer more)")]),
         ("pause", cmd_pause, "pause at the next layer change (park, keep heaters); --at-layer N for a chosen layer; "
          "--remove-layer N / --clear drop pending layer pauses",
          [A("--at-layer", type=int, action="append", metavar="N"),
@@ -716,7 +741,10 @@ COMMANDS = {
           A("arg", nargs="?"), A("arg2", nargs="?"),
           A("--note"), A("--force", action="store_true", help="next: ignore the spool check"),
           A("--pause-at-layer", type=int, action="append", metavar="N", help="add: pause before layer N when it starts; repeat"),
+          A("--timelapse-park", action="store_true", help="add: park the head out of view for each layer photo (about 2 s per layer more)"),
           A("--notify", action="store_true", help="next: desktop notification with the result")]),
+        ("cam", cmd_cam, "job photos: snap [--tag x] (into the running job) | frames JOB (list the photos of a job)",
+         [A("action", choices=["snap", "frames"]), A("job", nargs="?"), A("--tag", default="manual")]),
         ("wait", cmd_wait, "block until the current job's first layer or its end (exit 0 = done)",
          [A("until", choices=["layer", "done"]), A("--job", help="job id (default: the current one)"),
           A("--interval", type=float, default=5, help=argparse.SUPPRESS),

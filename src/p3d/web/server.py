@@ -4,7 +4,7 @@ allowed from localhost and config `cancel_from` / `control_from` IPs only."""
 import csv, datetime, json, os, pathlib, re, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .. import camera, config, fridge, ideas, insights, pause, printers, printlog, runner, spools, tracker
+from .. import camera, camshots, config, fridge, ideas, insights, pause, printers, printlog, runner, spools, tracker
 
 PAGE = pathlib.Path(__file__).resolve().parent / "index.html"
 DATA = config.get().data
@@ -62,6 +62,7 @@ def history_cards(limit=50):
         c = {k: r.get(k) or "" for k in ("date", "name", "status", "actual_min", "est_min", "grams", "grams_used", "filament", "rating")}
         c["job"] = job_id_of(r.get("file") or "")
         c["jid"], c["sliced"] = "", ""
+        c["pjob"], c["photos"] = photo_job(r.get("file") or "")
         try:  # job folder + gcode still on disk -> "Add to queue" possible
             gp = pathlib.Path(r.get("file") or "").resolve()
             if gp.is_file() and gp.parent.parent == config.get().jobs.resolve() and not job_meta_manual(gp):
@@ -70,6 +71,17 @@ def history_cards(limit=50):
             pass
         out.append(c)
     return out
+
+
+def photo_job(gcode):
+    """(job folder id, number of job photos) for a gcode path under the jobs dir, else ('', 0)."""
+    try:
+        p = pathlib.Path(gcode).resolve()
+        if p.parent.parent == config.get().jobs.resolve():
+            return p.parent.name, camshots.count(p.parent)
+    except Exception:
+        pass
+    return "", 0
 
 
 def job_meta_manual(g):
@@ -1178,6 +1190,20 @@ def proto_list():
     return {"designs": out}
 
 
+def real_photo(jobs):
+    """(job id with a finished-print photo, job id with a render) for a version's jobs; newest job first."""
+    ids = [str(j if isinstance(j, str) else (j.get("id") or "")) for j in jobs]
+    photo = render = ""
+    for jid in reversed(ids):
+        d = config.get().jobs / pathlib.Path(jid).name
+        if not jid or not d.is_dir():
+            continue
+        render = render or ("x" if (d / "preview.png").is_file() else "") and jid
+        if not photo and camshots.find(d, "result"):
+            photo = jid
+    return photo, render
+
+
 def proto_design(name):
     from .. import proto
     if not re.fullmatch(r"[a-z0-9_]+", name or ""):
@@ -1191,6 +1217,7 @@ def proto_design(name):
         for k, x in list(v.items()):
             if isinstance(x, str) and len(x) > 2000:
                 v[k] = x[:2000]
+        v["photo"], v["render"] = real_photo(v.get("jobs") or [])
         vs.append(v)
     return {"design": d, "versions": vs}
 
@@ -1236,11 +1263,11 @@ def proto_post(b):
 
 
 class H(BaseHTTPRequestHandler):
-    def send(self, body, ctype, code=200):
+    def send(self, body, ctype, code=200, cache="no-store"):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(body)
 
@@ -1336,6 +1363,20 @@ class H(BaseHTTPRequestHandler):
                 self.send(p.read_bytes(), "image/png")
             else:
                 self.send(b"", "text/plain", 404)
+        elif path.startswith("/api/job/") and "/cam" in path:
+            m = re.fullmatch(r"/api/job/([^/]+)/cam(?:/([^/]+))?", path)
+            jid = urllib.parse.unquote(m.group(1)) if m else ""
+            d = config.get().jobs / jid
+            if not m or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", jid) or not d.is_dir():
+                self.send(b"not found", "text/plain", 404)
+            elif m.group(2) is None:
+                self.send(json.dumps({"job": d.name, "frames": camshots.frames(d)}).encode(), "application/json")
+            else:
+                p = camshots.find(d, urllib.parse.unquote(m.group(2)))
+                if p:
+                    self.send(p.read_bytes(), "image/jpeg", cache="public, max-age=3600" if camshots.FILE_RE.match(p.name) and m.group(2) != "latest" else "no-store")
+                else:
+                    self.send(b"", "text/plain", 404)
         elif path == "/api/model":  # 3D viewer: the job's STL/3MF, read-only, only from the models library
             p = job_model(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("job", [""])[0])
             if p:

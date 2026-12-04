@@ -11,6 +11,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("P3D_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("P3D_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("P3D_NO_NOTIFY", "1")
+    monkeypatch.setenv("P3D_NO_CAMERA", "1")  # tests never fetch frames from a dashboard that may be running here
     monkeypatch.setenv("P3D_PORT", "/dev/null-fake")
     from p3d import config
     monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg/config.toml")

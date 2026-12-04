@@ -62,6 +62,10 @@ input[type=number]{background:var(--bg);color:var(--fg);border:1px solid var(--l
 .sub button.on{color:var(--fg);border-bottom-color:var(--acc)}
 .pc img,#pv{cursor:zoom-in}dialog#lb{max-width:min(96vw,900px);padding:10px}#lb img{width:100%;max-height:78vh;object-fit:contain;background:var(--pvbg);border-radius:10px;display:block}
 #lb .row{justify-content:space-between;align-items:center;margin-top:8px}
+.cpan{grid-column:1/-1;min-width:0}.cstrip{display:flex;gap:8px;overflow-x:auto;padding:4px 0}.cstrip figure{margin:0;flex:0 0 auto;text-align:center;font-size:12px;color:var(--mute)}
+.pc .cstrip img,.cpan .tlimg,.ptph img{width:auto;height:auto;max-width:100%;border-radius:8px;background:var(--pvbg);cursor:zoom-in}.cstrip img{height:84px!important;width:auto!important}
+.cpan .tlimg{display:block;width:100%!important;aspect-ratio:16/9;object-fit:contain;margin:6px 0}.tlbar{display:flex;gap:10px;align-items:center}.tlbar input[type=range]{flex:1;min-width:0}.tlbar button.act{margin:0;padding:6px 14px}
+.ptph{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.ptph figure{margin:0;flex:1 1 140px;min-width:0;font-size:12px;color:var(--muted)}.ptph img{width:100%;max-height:220px;object-fit:contain}.trp{max-width:100%;max-height:150px;border-radius:8px;cursor:zoom-in;margin-top:6px}
 button.act.del{background:var(--badbg);color:var(--bad);border-color:var(--bad)}
 textarea#kn-ta{width:100%;min-height:55vh;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.45 ui-monospace,monospace}
 /* Fridge look: glass cards on a dusk gradient, pills, thin line icons */
@@ -126,6 +130,7 @@ body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:sta
 <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
 <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
 <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+<symbol id="i-film" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4"/></symbol>
 <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></symbol>
 </defs></svg>
 <h1><span class="t"><svg class="ic"><use href="#i-printer"/></svg>Printer</span> <span id="upd">connecting...</span></h1>
@@ -412,9 +417,24 @@ async function qMove(n,to,name){await post('/api/queue/move','m-pq',{n:n,to:to,n
 async function qRemove(n,name){if(!confirm('Remove #'+n+' from the queue?'))return;await post('/api/queue/remove','m-pq',{n:n,name:decodeURIComponent(name)});pqLoad()}
 async function phLoad(){let h;try{h=await (await fetch('/api/history/cards',{cache:'no-store'})).json()}catch(e){return}
   await loadFil();
-  $('ph-list').innerHTML=h.map(r=>`<div class="pc">${pic(r.job,r.name)}<div><div class="t">${esc(r.name)}</div>
+  $('ph-list').innerHTML=h.map((r,n)=>`<div class="pc">${pic(r.job,r.name)}<div><div class="t">${esc(r.name)}</div>
     <div style="margin-top:4px"><span class="badge ${esc(r.status)}" style="margin:0">${esc(r.status)}</span> <span class="stars">${'&#9733;'.repeat(+r.rating||0)}</span></div>
-    <div class="m">${[esc(r.date).slice(0,16),+r.actual_min>0&&mins(r.actual_min),(+r.grams_used||+r.grams)>0&&(+r.grams_used||+r.grams).toFixed(1)+' g',esc(r.filament)].filter(Boolean).join(' · ')}</div>${fbadge(r.sliced)}${r.jid?`<div class="btns"><button class="act" onclick="hAdd('${encodeURIComponent(r.jid)}','${esc(r.sliced)}')">Add to queue</button><button class="act" onclick="openReslice('job','${encodeURIComponent(r.jid)}')">Reslice</button></div>`:''}</div></div>`).join('')||'No prints yet.'}
+    <div class="m">${[esc(r.date).slice(0,16),+r.actual_min>0&&mins(r.actual_min),(+r.grams_used||+r.grams)>0&&(+r.grams_used||+r.grams).toFixed(1)+' g',esc(r.filament)].filter(Boolean).join(' · ')}</div>${fbadge(r.sliced)}${r.jid||r.photos?`<div class="btns">${r.photos?`<button class="act" onclick="phPhotos('${encodeURIComponent(r.pjob)}',${n})"><svg class="ic"><use href="#i-film"/></svg>Photos (${r.photos})</button>`:''}${r.jid?`<button class="act" onclick="hAdd('${encodeURIComponent(r.jid)}','${esc(r.sliced)}')">Add to queue</button><button class="act" onclick="openReslice('job','${encodeURIComponent(r.jid)}')">Reslice</button>`:''}</div>`:''}</div>${r.photos?`<div class="cpan hide" id="cp-${n}"></div>`:''}</div>`).join('')||'No prints yet.';
+  const want=new URLSearchParams(location.search).get('job');if(want&&!phPhotos.done){const n=h.findIndex(r=>r.pjob===want&&r.photos);if(n>=0){phPhotos.done=1;phPhotos(encodeURIComponent(want),n)}}}
+// ---- job photos + timelapse flipbook ----
+const CP={},CKEY=['start','first_layer','end','failed'],clab=t=>{const m=/^layer(\d+)$/.exec(t);return m?'layer '+(+m[1]):t.replace('_',' ')},curl=(j,f)=>'/api/job/'+encodeURIComponent(j)+'/cam/'+encodeURIComponent(f);
+async function phPhotos(jEnc,n){const box=$('cp-'+n),j=decodeURIComponent(jEnc);if(!box)return;if(box.classList.toggle('hide'))return;
+  let d;try{d=await (await fetch('/api/job/'+jEnc+'/cam',{cache:'no-store'})).json()}catch(e){box.innerHTML='<span class="msg">photos not available</span>';return}
+  const fr=d.frames||[],key=fr.filter(f=>CKEY.includes(f.tag)),flip=fr.filter(f=>f.tag==='start'||f.layer!=null||f.tag==='end'||f.tag==='failed');
+  CP[n]={j,flip,timer:0};
+  box.innerHTML=`<div class="cstrip">${key.map(f=>`<figure><img loading="lazy" src="${curl(j,f.file)}" alt="" onclick="zoom(this.src,'${encodeURIComponent(clab(f.tag))}')"><figcaption>${esc(clab(f.tag))}</figcaption></figure>`).join('')||'<span class="msg">no key photos</span>'}</div>`
+   +(flip.length>=2?`<div class="lab" style="margin-top:6px"><svg class="ic"><use href="#i-film"/></svg> Timelapse</div><img class="tlimg" id="tli-${n}" alt="timelapse frame"><div class="tlbar"><button class="act" id="tlp-${n}" onclick="tlPlay(${n})"><svg class="ic"><use href="#i-play"/></svg>Play</button><input type="range" id="tlr-${n}" min="0" max="${flip.length-1}" value="${flip.length-1}" aria-label="timelapse position" oninput="tlShow(${n},+this.value)"><span class="msg" id="tlt-${n}" style="margin:0;min-width:84px"></span></div>`:'<div class="msg">not enough layer photos for a timelapse</div>');
+  if(flip.length>=2)tlShow(n,flip.length-1)}
+function tlShow(n,i){const c=CP[n];if(!c)return;i=Math.max(0,Math.min(c.flip.length-1,i));c.i=i;const f=c.flip[i];$('tli-'+n).src=curl(c.j,f.file);$('tlr-'+n).value=i;$('tlt-'+n).textContent=clab(f.tag)+' ('+(i+1)+'/'+c.flip.length+')';
+  for(let k=1;k<=3&&i+k<c.flip.length;k++)(new Image).src=curl(c.j,c.flip[i+k].file)}
+function tlPlay(n){const c=CP[n],b=$('tlp-'+n);if(!c)return;if(c.timer){clearInterval(c.timer);c.timer=0;b.innerHTML='<svg class="ic"><use href="#i-play"/></svg>Play';return}
+  if(c.i>=c.flip.length-1)tlShow(n,0);b.innerHTML='<svg class="ic"><use href="#i-pause"/></svg>Pause';
+  c.timer=setInterval(()=>{if(c.i>=c.flip.length-1){clearInterval(c.timer);c.timer=0;b.innerHTML='<svg class="ic"><use href="#i-play"/></svg>Play';return}tlShow(n,c.i+1)},Math.max(60,Math.min(250,6000/c.flip.length)))}
 // ---- models library ----
 const TASK={};
 async function pmLoad(){let m;try{m=await (await fetch('/api/models',{cache:'no-store'})).json()}catch(e){return}
@@ -612,7 +632,7 @@ function trDraw(){const w=($('tr-q').value||'').toLowerCase().trim(),
     const btns=i.state==='check'?`<div class="btns"><button class="act go" onclick="trVerdict(${TR.indexOf(i)},'pass')"><svg class="ic"><use href="#i-check"/></svg>Pass</button><button class="act bad" onclick="trVerdict(${TR.indexOf(i)},'fail')"><svg class="ic"><use href="#i-x"/></svg>Fail</button></div>`:'';
     return `<div class="it"><div class="hd"><span class="nm" title="${esc(i.name)}">${esc(jn(i.name))}</span><span class="pill ${i.state}">${i.state}${i.progress?' '+Math.round(i.progress)+'%':''}</span></div>
     <div class="mt">${esc((i.date||'').slice(0,16))}${i.who?' · '+esc(i.who):''}${i.request?' · note #'+esc(i.request):''}${i.tags?' · '+esc(i.tags):''}</div>
-    ${i.note?`<div class="mt">${esc(i.note)}</div>`:''}${ch||i.reprint_of?`<div class="chain">${ch?ch+' &rsaquo; ':'reprint of '+esc(i.reprint_of)+' &rsaquo; '}<span class="pill ${i.state}">${esc(i.name)}</span></div>`:''}${btns}</div>`}).join('')||'<span class="msg">nothing here</span>'}
+    ${i.note?`<div class="mt">${esc(i.note)}</div>`:''}${['queued','printing'].includes(i.state)?'':`<img class="trp" loading="lazy" alt="" src="${curl(i.job,'result')}" onerror="this.remove()" onclick="zoom(this.src,'${encodeURIComponent(i.name)}')">`}${ch||i.reprint_of?`<div class="chain">${ch?ch+' &rsaquo; ':'reprint of '+esc(i.reprint_of)+' &rsaquo; '}<span class="pill ${i.state}">${esc(i.name)}</span></div>`:''}${btns}</div>`}).join('')||'<span class="msg">nothing here</span>'}
 async function trVerdict(n,v){const i=TR[n],m=$('m-tr');let tags='',note='';
   if(v==='fail'){const t=prompt('What went wrong? Tags, comma separated (warping, stringing, adhesion, layer-shift, blobs, supports, other)','');if(t===null)return;tags=t;const nt=prompt('Note (optional)','');if(nt===null)return;note=nt}
   else if(!confirm('Mark '+i.name+' as passed?'))return;
@@ -698,6 +718,7 @@ function ptDraw(){
      +((v.learned||[]).length?`<div class="pt-ls">${v.learned.map(t=>`<div style="color:var(--mint)"><b>+</b> <span style="color:var(--fg)">${esc(t)}</span></div>`).join('')}</div>`:'')
      +((v.lost||[]).length?`<div class="pt-ls">${v.lost.map(t=>`<div style="color:var(--rose)"><b>&minus;</b> <span style="color:var(--fg)">${esc(t)}</span></div>`).join('')}</div>`:'')
      +(pc.length?`<div class="lab" style="margin-top:8px">Changed (${pc.length})</div><div class="chips pt-pc">${shown.map(([k,a])=>`<span>${esc(k)} ${esc(f(a[0]))}&rarr;${esc(f(a[1]))}</span>`).join('')}${pc.length>12?`<button class="act" style="margin:0;padding:2px 10px" onclick="PT.more=!PT.more;ptDraw()">${PT.more?'less':'+'+(pc.length-12)+' more'}</button>`:''}</div>`:'')
+     +(v.photo?`<div class="ptph">${v.render?`<figure><img loading="lazy" src="/api/job/${encodeURIComponent(v.render)}/preview.png" alt="" onclick="zoom(this.src,'render')">Render</figure>`:''}<figure><img loading="lazy" src="${curl(v.photo,'result')}" alt="" onclick="zoom(this.src,'real print')">Real print</figure></div>`:'')
      +((v.jobs||[]).length?`<div class="msg">jobs: ${v.jobs.map(j=>esc(typeof j==='string'?j:(j.id||JSON.stringify(j)))).join(', ')}</div>`:'')
      +`<div class="row" style="margin-top:10px"><input type="text" id="pt-li" placeholder="learned or lost line"><button class="act go" style="margin:0" onclick="ptLearn('learned')">+ learned</button><button class="act bad" style="margin:0" onclick="ptLearn('lost')">&minus; lost</button></div>`
      +`<div class="row" style="margin-top:8px"><button class="act" style="margin:0"${v.status==='best'?' disabled':''} onclick="ptBest()">&#9733; Mark best</button></div></section>`}

@@ -6,9 +6,10 @@ Run by the p3d-print service (`p3d print`), not directly.
 """
 import csv, json, pathlib, re, sys, time
 
-from . import config, gcode, pause, printlog, spools
+from . import camshots, config, gcode, pause, printlog, spools
 from .config import notify
 
+PARK_SECONDS = 2.0  # per layer, --timelapse-park: head to the corner, photo, back
 SILENCE_LIMIT = 300  # s with no reply at all → assume the link is dead
 STOP = None  # set in main()/Link from config (a path; tests may override)
 
@@ -169,8 +170,19 @@ def main(path):
     spool = spools.load().get("active", "")
     info = printlog.gcode_info(path)
     est = info.get("est_min") or None
+    job_dir = str(pathlib.Path(path).parent)
+    try:
+        park = bool(json.loads((pathlib.Path(job_dir) / "job.json").read_text()).get("timelapse_park"))
+    except Exception:
+        park = False
+    park = park and camshots.enabled() and bool(layer_z)   # needs layer markers and a camera
+    extra_min = round(len(starts) * PARK_SECONDS / 60, 1) if park else 0
+    if park and est:
+        est = round(est + extra_min, 1)
     job = {"est_total_min": est, "grams": info.get("grams") or None, "filament": info.get("filament") or None,
-           "job_dir": str(pathlib.Path(path).parent), "total_layers": layers, "job_id": job_id, "spool": spool}
+           "job_dir": job_dir, "total_layers": layers, "job_id": job_id, "spool": spool}
+    if park:
+        job.update(timelapse_park=True, timelapse_extra_min=extra_min)
     started = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t0))
     try:
         link = Link()
@@ -289,6 +301,35 @@ def main(path):
         except Exception:
             pass
 
+    def layer_photo(done, sync=False):
+        """Photo of the finished layer `done` (the head is over the part unless parked). Never blocks streaming unless sync."""
+        if done < 1:
+            return
+        also = ("first_layer",) if done == 1 else ()
+        ping = (lambda p: camshots.ping_first_layer(p, name, job_id)) if done == 1 else None
+        if sync:
+            p = camshots.snap(job_dir, f"layer{done:04d}", also)
+            if p and ping:
+                camshots.submit(lambda: ping(p))
+        else:
+            camshots.snap_async(job_dir, f"layer{done:04d}", also, then=ping)
+
+    def park_shot(layer):
+        """--timelapse-park: head to the far corner, wait, photo, back to where it was. Camera trouble costs only time."""
+        if pos.z is None or pos.x is None or pos.y is None:
+            return False
+        c = config.get()
+        x, y = (list(c.camera_park_xy) + [None, None])[:2] if c.camera_park_xy else (None, None)
+        bx, by = c.bed[0], c.bed[1]
+        x, y = (bx if x is None else x), (by if y is None else y)
+        lift = round(pos.z + 0.4, 3)
+        link.run(["M400", "M83", "G1 E-1 F2400", "G90", f"G1 Z{gcode._fmt(lift)} F600", f"G1 X{gcode._fmt(x)} Y{gcode._fmt(y)} F9000", "M400"])
+        time.sleep(0.4)
+        layer_photo(layer - 1, sync=True)
+        link.run(["G90", f"G1 X{gcode._fmt(pos.x)} Y{gcode._fmt(pos.y)} F9000", f"G1 Z{gcode._fmt(pos.z)} F600", "G1 E1 F2400"]
+                 + (["M82", f"G92 E{gcode._fmt(pos.e)}"] if pos.abs_e else []))
+        return True
+
     def progress(i):
         cur["i"] = i
         cmd = lines[i - 2] if i >= 2 else ""  # the line just acknowledged
@@ -312,6 +353,8 @@ def main(path):
                 cur["layer_done"] = lay - 1
                 cur["z_done"] = layer_z.get(lay - 1)
                 run_json()
+                if not park:
+                    layer_photo(lay - 1)
         write(i=i)
 
     def hold(n):
@@ -319,18 +362,29 @@ def main(path):
         layer = starts.get(n - 1)
         if not layer:
             return False
+        parked = False
+        if park and layer > 1:
+            try:
+                parked = park_shot(layer)
+            except KeyboardInterrupt:
+                raise
+            except RuntimeError:
+                raise
+            except Exception:
+                parked = False
         c = config.get()
         pause_at.clear()
         pause_at.update(pause.read_pause_at())  # the file is the truth: adds AND removals show up
         if not pause.due(layer, c.pause.exists(), pause_at):
-            return False
+            return parked
         cmds_ = pause.pause_cmds(pos, c.park_y)
         c.pause.unlink(missing_ok=True)
         pause_at.discard(layer)
         pause.write_pause_at(sorted(pause_at))
         if cmds_ is None:
-            return False
+            return parked
         link.run(cmds_)
+        camshots.snap_async(job_dir, "paused")
         cur["status"] = "paused"
         write(i=cur.get("i", 0), force=True)
         run_json()
@@ -359,6 +413,8 @@ def main(path):
     write(i=0, force=True)
     link.on_temp = lambda: write(i=cur.get("i", 0))  # write() rate-limits itself to every 5 s
     notify("Print started", name, "printer", urgent=True, quip_event="print_start")
+    camshots.submit(camshots.prune)
+    camshots.snap_async(job_dir, "start")
 
     def final(status, **kw):
         link.on_temp = None  # temp replies during cooldown must not overwrite the final state with "printing"
@@ -372,7 +428,8 @@ def main(path):
         link.run(lines, check_stop=True, on_progress=progress, before=hold)
         mins = round((time.time() - t0) / 60)
         final("done", progress=100)
-        notify("Print done", f"{name}: {mins} min. Rate it: p3d rate 1-5", "white_check_mark", urgent=True, quip_event="print_done")
+        if not camshots.done_ping(camshots.snap(job_dir, "end"), name, job_id, mins):
+            notify("Print done", f"{name}: {mins} min. Rate it: p3d rate 1-5", "white_check_mark", urgent=True, quip_event="print_done")
         finish("done", mins)
         try:
             cooldown(link)
@@ -389,10 +446,14 @@ def main(path):
         except Exception:
             pass
         final("failed", error=str(e), progress=metrics(cur.get("i", 0))[1])
-        notify("Print FAILED", f"{name}: {e}", "warning", urgent=True, quip_event="print_failed")
+        shot = camshots.snap(job_dir, "failed")
+        camshots.mark_failure(job_dir, "failed", str(e))
+        if not camshots.failed_ping(shot, name, e):
+            notify("Print FAILED", f"{name}: {e}", "warning", urgent=True, quip_event="print_failed")
         finish("failed", round((time.time() - t0) / 60))
         raise
     finally:
+        camshots.drain()
         stop_file().unlink(missing_ok=True)
         for f in (config.get().pause, config.get().resume):
             f.unlink(missing_ok=True)

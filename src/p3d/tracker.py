@@ -77,6 +77,8 @@ def set_verdict(ident, verdict, tags=None, note="", ssh=True):
         kw["notes"] = note
     r = printlog.update_row(r, **kw) or r
     _log_line(f"verdict {verdict} {r.get('name')} {','.join(tags)} {note}")
+    if verdict == "fail" or tags:
+        _keep_photos(r, "failed" if verdict == "fail" else "rated", tags, note)
     try:
         from . import proto
         proto.on_verdict(job_id(r), verdict, tags, note or "")
@@ -84,6 +86,15 @@ def set_verdict(ident, verdict, tags=None, note="", ssh=True):
         pass
     _sync_request(r, ssh=ssh)
     return r
+
+
+def _keep_photos(r, status, tags, note=""):
+    """Failure library: a failed or issue-tagged job keeps all its photos (no pruning). Never raises."""
+    try:
+        from . import camshots
+        camshots.mark_failure(config.get().jobs / job_id(r), status, note, tags)
+    except Exception:
+        pass
 
 
 def _sync_request(r, ssh=True):
