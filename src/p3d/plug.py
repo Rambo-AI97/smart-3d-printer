@@ -199,4 +199,55 @@ def api(printing=False, now=None):
 def brief(printing=False, now=None):
     """Small block for /api/state."""
     a = api(printing, now)
-    return {"on": a.get("on"), "power_w": a.get("power_w"), "this_print_kwh": a["this_print_kwh"], "stale": a["stale"]}
+    return {"on": a.get("on"), "power_w": a.get("power_w"), "this_print_kwh": a["this_print_kwh"], "stale": a["stale"],
+            "power_request": power_requested(now)}
+
+
+# ---- power-on request: p3d can't switch the plug itself (no HA token here). It raises a flag in /api/state
+# ("plug": {"power_request": true}); Home Assistant polls /api/state every 15 s and turns the plug on. ----
+REQUEST_S = 180        # a request older than this is dropped (HA never answered)
+BOOT_S = 8             # Marlin boot after the USB port appears
+
+
+def request_power(now=None):
+    _write(_file("power_request.json"), json.dumps({"t": now or time.time()}))
+
+
+def clear_power_request():
+    try:
+        _file("power_request.json").unlink()
+    except OSError:
+        pass
+
+
+def power_requested(now=None):
+    try:
+        t = json.loads(_file("power_request.json").read_text())["t"]
+    except Exception:
+        return False
+    return (now or time.time()) - t < REQUEST_S
+
+
+def known():
+    """True when a plug has ever reported (else there is nothing to switch on)."""
+    return latest() is not None
+
+
+def power_on_and_wait(unplugged, timeout=120, poll=2.0, sleep=time.sleep):
+    """Printer off: ask HA to switch the plug on, wait until unplugged() returns '' (USB port back), then let Marlin boot.
+    Returns '' when the printer is up, else the reason. unplugged = runner.printer_unplugged."""
+    why = unplugged()
+    if not why or not known():
+        return why
+    request_power()
+    config.notify("Turning the printer on", "Smart plug on, the print starts in about a minute.", "printer")
+    t0 = time.time()
+    try:
+        while time.time() - t0 < timeout:
+            sleep(poll)
+            if not unplugged():
+                sleep(BOOT_S)
+                return ""
+        return "the smart plug did not turn the printer on within 2 min (is Home Assistant up?). The job stays in the queue."
+    finally:
+        clear_power_request()

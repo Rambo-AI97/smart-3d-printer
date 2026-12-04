@@ -200,6 +200,11 @@ def queue_next(force=False, notify=False, bed_ok=False):
     "Start anyway" skips it), unknown -> starts with a note. Returns the message; raises Refuse (after notifying)."""
     q = q_load()
     try:
+        if q and not config.print_cancellable():
+            from . import plug
+            why = plug.power_on_and_wait(printer_unplugged)
+            if why:
+                raise Refuse(why)
         why = next_refusal(q)
         if why:
             raise Refuse(why)
@@ -264,6 +269,10 @@ def retry_last(notify=False):
     r = last_reprintable()
     if not r:
         raise Refuse("no reprintable job found in the print log")
+    from . import plug
+    why = plug.power_on_and_wait(printer_unplugged)
+    if why:
+        raise Refuse(why)
     msg = start(r["file"], stop_cooldown=True)
     config.notify("Retry started", f"{r['name']} (bed assumed clear)", "printer")
     if notify:

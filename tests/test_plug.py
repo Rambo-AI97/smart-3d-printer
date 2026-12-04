@@ -68,3 +68,20 @@ def test_get_api_and_state(monkeypatch):
     st = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{h.server_port}/api/state").read())
     assert st["plug"]["power_w"] == 50 and st["plug"]["stale"] is False
     h.shutdown()
+
+
+def test_power_on_and_wait(monkeypatch):
+    monkeypatch.setattr(config, "notify", lambda *a, **k: None)
+    off = "printer off"
+    # no plug ever reported: nothing to switch, reason passes through
+    assert plug.power_on_and_wait(lambda: off, sleep=lambda s: None) == off
+    plug.record({"power_w": 0, "on": False})
+    seen = []
+    calls = iter([off, off, off, ""])
+    def unplugged():
+        seen.append(plug.power_requested())
+        return next(calls)
+    assert plug.power_on_and_wait(unplugged, sleep=lambda s: None) == ""
+    assert seen[1] is True and not plug.power_requested()   # flag raised while waiting, cleared after
+    assert plug.brief()["power_request"] is False
+    assert plug.power_on_and_wait(lambda: "", sleep=lambda s: None) == ""   # already on: no request

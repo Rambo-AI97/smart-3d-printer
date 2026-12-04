@@ -24,6 +24,8 @@ price_per_kwh = 0.30   # used when a push has no price; 0 = no $ shown
 control_from = ["192.0.2.10"]   # the automation host
 ```
 
+**Power on at start:** with the printer off, Start next / Retry raises `plug.power_request` in `/api/state` (max 3 min); the automation host turns the plug on (HA: a rest binary_sensor on that field + an automation, see the Rambo package), p3d waits up to 2 min for the USB port, then starts. p3d still needs no token.
+
 Per-print kWh and cost are saved in the print log (`kwh`, `cost` columns; older rows stay blank). The meter is read at job start and end
 (reading must be under 5 min old); if the start was missed, the samples between start and end are used. Samples are kept 48 h in the state dir.
 
