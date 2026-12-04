@@ -26,7 +26,9 @@ FIELDS = ["date", "name", "status", "est_min", "actual_min", "grams", "filament"
           "spool", "grams_used", "nozzle_first", "bed_first", "bed_other", "inner_speed", "travel_speed", "walls", "infill",
           "infill_pattern", "profile_hash",
           # added 2026-11-25: print tracker (see tracker.py). state: check|passed|failed|cancelled|reopened; old rows leave these empty
-          "state", "reprint_of", "request", "who", "verdict", "verdict_date", "verdict_tags", "verdict_note"]
+          "state", "reprint_of", "request", "who", "verdict", "verdict_date", "verdict_tags", "verdict_note",
+          # added 2026-12: smart-plug energy per job (see plug.py); old rows leave these empty
+          "kwh", "cost"]
 ISSUES = ["stringing", "adhesion", "warping", "layer-shift", "blobs", "under-extrusion", "over-extrusion",
           "supports", "first-layer", "spaghetti", "seam", "fit", "function", "strength", "looks", "other"]
 PRINTED = ("done", "failed", "cancelled")

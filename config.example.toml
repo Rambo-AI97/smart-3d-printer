@@ -64,3 +64,5 @@ fridge_done_cmd = ""      # e.g. "notes-cli done {n} {text}"
 event_cmd = ""
 # Dashboard Knowledge tab: only these files can be read and edited (atomic save, previous version kept as .bak). Empty = tab hidden.
 # knowledge_files = [{ id = "rules", title = "Rules", path = "~/notes/printer-rules.md" }]
+# Electricity price for smart-plug cost (docs/plug.md). 0 = no $ shown.
+price_per_kwh = 0.0

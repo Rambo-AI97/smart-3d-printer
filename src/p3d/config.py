@@ -72,6 +72,7 @@ DEFAULTS = {
     "cad_python": "",        # python with build123d/trimesh/shapely when the cad extra is not installed in-process (see `p3d install-cad`)
     "park_y": 0,             # Y to park at on cancel; 0 = bed depth (220 on the Ender-3 V3 SE)
     "printer_model": "Creality Ender-3 V3 SE 0.4 nozzle",  # any machine Orca Slicer has a profile for (p3d printers)
+    "price_per_kwh": 0.0,    # electricity price used for plug cost when the plug push has none; 0 = no $ shown
     "bed_size": [],          # [x, y] or [x, y, z] mm; empty = read from the machine profile (p3d setup caches it)
 }
 

@@ -185,6 +185,11 @@ def main(path):
         job.update(timelapse_park=True, timelapse_extra_min=extra_min)
     started = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t0))
     try:
+        from . import plug
+        plug.job_start(t0)   # meter reading at job start (per-print energy)
+    except Exception:
+        pass
+    try:
         link = Link()
     except Exception as e:
         save(file=name, status="failed", error=f"cannot open printer: {e}", started=started, ended_at=now_iso(), **job)
@@ -243,6 +248,11 @@ def main(path):
              "avg_bed": round(sm["bed_sum"] / sm["bed_n"], 1) if sm["bed_n"] else ""}
         if samples.exists():
             e["samples_file"] = f"prints/{samples.name}"
+        try:
+            from . import plug
+            e.update(plug.job_end(t0))
+        except Exception:
+            pass
         return e
 
     def finish(status, mins):

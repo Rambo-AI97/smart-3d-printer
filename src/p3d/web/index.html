@@ -180,6 +180,11 @@ body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:sta
       <label class="msg" style="margin:6px 0 0"><input type="checkbox" id="cal-empty" checked> the bed is empty in this picture: also save it as the reference</label></div></div></section>
 <section class="card"><div class="lab">Print queue (approved jobs)</div><div id="queue" style="margin-top:6px">–</div>
   <button class="act" id="b-next" onclick="if(confirm('Start the next queued print? The bed must be clear.'))post('/api/queue/next','m-q')">Start next print</button><div class="msg" id="m-q"></div></section>
+<section class="card" id="plugcard"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="lab">Power</div><span class="pill" id="pg-pill">plug not reporting</span></div>
+  <div style="display:flex;align-items:baseline;gap:8px;margin-top:4px"><b id="pg-w" style="font-size:34px">–</b><span class="msg" id="pg-sub" style="margin:0"></span></div>
+  <svg id="pg-svg" viewBox="0 0 360 70" width="100%" height="70" preserveAspectRatio="none" role="img" aria-label="watts over the last 6 hours" style="margin-top:6px"></svg>
+  <div id="pg-cap" style="font-size:11px;color:var(--mute);margin-top:2px"></div>
+  <div class="stats" style="margin-top:8px"><div><span>This print</span><b id="pg-job">–</b></div><div><span>Today</span><b id="pg-day">–</b></div><div><span>This month</span><b id="pg-mon">–</b></div><div><span>Auto power-off</span><b id="pg-auto">–</b></div></div></section>
 <section class="card">
   <div class="temps">
     <div class="temp"><div class="lab">Nozzle</div><b id="noz">–</b> <small id="nozt"></small></div>
@@ -318,6 +323,24 @@ async function tick(){
     const key=s.file+'|'+s.started;if(key!==lastImgJob){lastImgJob=key;const im=$('pv');im.style.visibility='hidden';im.onload=()=>im.style.visibility='visible';im.src='/api/preview.png?'+Date.now()}
   }catch(e){$('upd').textContent='offline'}
 }
+const kc=(k,pr)=>k==null?D:(+k).toFixed(2)+' kWh'+(pr?' · $'+(k*pr).toFixed(2):'');
+function plugDraw(smp){const svg=$('pg-svg'),pts=(smp||[]).filter(x=>x[1]!=null);
+  if(pts.length<2){svg.innerHTML='';$('pg-cap').textContent='';return}
+  const t0=pts[0][0],t1=pts[pts.length-1][0],mx=Math.max(50,...pts.map(x=>x[1]))*1.1,X=t=>(t-t0)/Math.max(1,t1-t0)*360,Y=w=>68-w/mx*64;
+  const l=pts.map((x,i)=>(i?'L':'M')+X(x[0]).toFixed(1)+' '+Y(x[1]).toFixed(1)).join('');
+  svg.innerHTML=`<path d="${l}L360 70L0 70Z" fill="var(--acc)" opacity=".18"/><path d="${l}" fill="none" stroke="var(--acc)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
+  $('pg-cap').textContent=`last 6 h · peak ${Math.round(mx/1.1)} W`}
+async function plugLoad(){let p;try{p=await (await fetch('/api/plug',{cache:'no-store'})).json()}catch(e){return}
+  const ok=p.reading&&!p.stale,pr=+p.price_per_kwh||0;
+  $('pg-pill').textContent=!p.reading?'plug not reporting':p.stale?'plug not reporting':(p.on===false?'plug off':'plug on');
+  $('pg-pill').className='pill'+(ok&&p.on!==false?' printing':'');
+  $('pg-w').textContent=ok&&p.power_w!=null?Math.round(p.power_w)+' W':D;
+  $('pg-sub').textContent=ok?[p.voltage_v!=null&&Math.round(p.voltage_v)+' V',p.current_a!=null&&(+p.current_a).toFixed(2)+' A'].filter(Boolean).join(' · '):(p.reading?'last report '+new Date(p.received*1000).toLocaleTimeString():'');
+  $('pg-job').textContent=p.this_print_kwh!=null?kc(p.this_print_kwh,pr):D;
+  $('pg-day').textContent=kc(p.today_kwh,pr);$('pg-mon').textContent=kc(p.month_kwh,pr);
+  $('pg-auto').textContent=p.auto_off==null?D:p.auto_off?'on':'off';
+  plugDraw(p.samples)}
+plugLoad();setInterval(()=>{if(curTab==='live'&&document.visibilityState==='visible')plugLoad()},15000);
 async function logs(){try{const rows=await (await fetch('/api/log',{cache:'no-store'})).json();
   $('log').innerHTML=rows.map(r=>`<tr><td>${(r.date||'').slice(5,16)}</td><td>${(r.name||'').replace(/[<>&]/g,'')}</td><td class="s-${r.status}">${r.status}</td><td>${r.actual_min||D}</td></tr>`).join('')||'<tr><td colspan=4>no prints yet</td></tr>'}catch(e){}}
 
@@ -475,7 +498,7 @@ async function phLoad(){let h;filChips('ph-chips',phF,'phFil');try{h=await (awai
   await loadFil();
   $('ph-list').innerHTML=h.map((r,n)=>`<div class="pc">${pic(r.job,r.name)}<div><div class="t">${esc(r.name)}</div>
     <div style="margin-top:4px"><span class="badge ${esc(r.status)}" style="margin:0">${esc(r.status)}</span> <span class="stars">${'&#9733;'.repeat(+r.rating||0)}</span></div>
-    <div class="m">${[esc(r.date).slice(0,16),+r.actual_min>0&&mins(r.actual_min),(+r.grams_used||+r.grams)>0&&(+r.grams_used||+r.grams).toFixed(1)+' g',esc(r.filament)].filter(Boolean).join(' · ')}</div>${fbadge(r.sliced)}${r.jid||r.photos?`<div class="btns">${r.photos?`<button class="act" onclick="phPhotos('${encodeURIComponent(r.pjob)}',${n})"><svg class="ic"><use href="#i-film"/></svg>Photos (${r.photos})</button>`:''}${r.jid?`<button class="act" onclick="hAdd('${encodeURIComponent(r.jid)}','${esc(r.sliced)}')">Add to queue</button><button class="act" onclick="openReslice('job','${encodeURIComponent(r.jid)}')">Reslice</button>`:''}</div>`:''}</div>${r.photos?`<div class="cpan hide" id="cp-${n}"></div>`:''}</div>`).join('')||'No prints yet.';
+    <div class="m">${[esc(r.date).slice(0,16),+r.actual_min>0&&mins(r.actual_min),(+r.grams_used||+r.grams)>0&&(+r.grams_used||+r.grams).toFixed(1)+' g',esc(r.filament),+r.kwh>0&&(+r.kwh).toFixed(2)+' kWh'+(+r.cost>0?' · $'+(+r.cost).toFixed(2):'')].filter(Boolean).join(' · ')}</div>${fbadge(r.sliced)}${r.jid||r.photos?`<div class="btns">${r.photos?`<button class="act" onclick="phPhotos('${encodeURIComponent(r.pjob)}',${n})"><svg class="ic"><use href="#i-film"/></svg>Photos (${r.photos})</button>`:''}${r.jid?`<button class="act" onclick="hAdd('${encodeURIComponent(r.jid)}','${esc(r.sliced)}')">Add to queue</button><button class="act" onclick="openReslice('job','${encodeURIComponent(r.jid)}')">Reslice</button>`:''}</div>`:''}</div>${r.photos?`<div class="cpan hide" id="cp-${n}"></div>`:''}</div>`).join('')||'No prints yet.';
   const want=new URLSearchParams(location.search).get('job');if(want&&!phPhotos.done){const n=h.findIndex(r=>r.pjob===want&&r.photos);if(n>=0){phPhotos.done=1;phPhotos(encodeURIComponent(want),n)}}}
 // ---- job photos + timelapse flipbook ----
 const CP={},CKEY=['start','first_layer','end','failed'],clab=t=>{const m=/^layer(\d+)$/.exec(t);return m?'layer '+(+m[1]):t.replace('_',' ')},curl=(j,f)=>'/api/job/'+encodeURIComponent(j)+'/cam/'+encodeURIComponent(f);

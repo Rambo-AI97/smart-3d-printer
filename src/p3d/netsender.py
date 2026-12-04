@@ -42,6 +42,11 @@ def main(path, backend=None):
     b = backend or printers.get_backend(c)
     t0 = time.time()
     started = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t0))
+    try:
+        from . import plug
+        plug.job_start(t0)   # meter reading at job start (per-print energy)
+    except Exception:
+        pass
     spool = spools.load().get("active", "")
     try:
         info = printlog.gcode_info(path) if path.endswith(".gcode") else {}
@@ -115,6 +120,11 @@ def main(path, backend=None):
              "avg_bed": round(sm["bed_sum"] / sm["bed_n"], 1) if sm["bed_n"] else ""}
         if samples.exists():
             e["samples_file"] = f"prints/{samples.name}"
+        try:
+            from . import plug
+            e.update(plug.job_end(t0))
+        except Exception:
+            pass
         return e
 
     def finish(status, mins):

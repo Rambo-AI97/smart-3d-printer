@@ -4,7 +4,7 @@ allowed from localhost and config `cancel_from` / `control_from` IPs only."""
 import csv, datetime, json, os, pathlib, re, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .. import camera, camshots, config, fridge, ideas, insights, pause, printers, printlog, runner, spools, tracker
+from .. import camera, camshots, config, fridge, ideas, insights, pause, plug, printers, printlog, runner, spools, tracker
 
 PAGE = pathlib.Path(__file__).resolve().parent / "index.html"
 DATA = config.get().data
@@ -95,7 +95,7 @@ def history_cards(limit=50, filament=""):
         rows = [r for r in rows if (r.get("filament") or "").upper() == filament.upper()]
     out = []
     for r in rows[::-1][:limit]:
-        c = {k: r.get(k) or "" for k in ("date", "name", "status", "actual_min", "est_min", "grams", "grams_used", "filament", "rating")}
+        c = {k: r.get(k) or "" for k in ("date", "name", "status", "actual_min", "est_min", "grams", "grams_used", "filament", "rating", "kwh", "cost")}
         c["job"] = job_id_of(r.get("file") or "")
         c["jid"], c["sliced"] = "", ""
         c["pjob"], c["photos"] = photo_job(r.get("file") or "")
@@ -1350,12 +1350,18 @@ class H(BaseHTTPRequestHandler):
             s["printer"] = printer_info()
             s["loaded_filament"] = loaded_filament()
             s["job_note"] = ""
+            try:
+                s["plug"] = plug.brief(s.get("status") == "printing")
+            except Exception:
+                pass
             if s.get("job_dir"):  # queue note saved with the job (shows WHICH version is printing)
                 try:
                     s["job_note"] = str(json.loads((pathlib.Path(s["job_dir"]) / "job.json").read_text()).get("note") or "")
                 except Exception:
                     pass
             self.send(json.dumps(s).encode(), "application/json")
+        elif path == "/api/plug":
+            self.send(json.dumps(plug.api(read_state().get("status") == "printing")).encode(), "application/json")
         elif path == "/api/cam":
             self.send(json.dumps(cam().status()).encode(), "application/json")
         elif path == "/api/cam.jpg":
@@ -1494,13 +1500,19 @@ class H(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    def body_strict(self):
+        try:
+            return json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)) or b"{}")
+        except Exception:
+            return None
+
     def do_POST(self):
         path = self.path.split("?")[0]
         if path not in ("/api/cancel", "/api/pause", "/api/pause/remove", "/api/resume", "/api/queue/next",
                         "/api/queue/move", "/api/verdict", "/api/proto", "/api/bed/check", "/api/bed/calib", "/api/bed/empty",
                         "/api/queue/remove", "/api/queue/add", "/api/models/slice", "/api/models/delete", "/api/ideas", "/api/retry",
                         "/api/cooldown", "/api/level", "/api/level/show", "/api/level/stop", "/api/knowledge/save", "/api/spool", "/api/upload", "/api/upload/link",
-                        "/api/fil/heat", "/api/fil/extrude", "/api/fil/retract", "/api/fil/unload", "/api/fil/done"):
+                        "/api/fil/heat", "/api/fil/extrude", "/api/fil/retract", "/api/fil/unload", "/api/fil/done", "/api/plug"):
             return self.send(b"not found", "text/plain", 404)
         ip = self.client_address[0].removeprefix("::ffff:")
         c = config.get()
@@ -1545,6 +1557,9 @@ class H(BaseHTTPRequestHandler):
                     return self.reply({"ok": "uploaded", "task": tid}, 202)
                 except runner.Refuse as e:
                     return self.reply({"error": str(e)}, 409)
+            if path == "/api/plug":
+                r, err = plug.record(self.body_strict())
+                return self.reply({"error": err} if err else {"ok": "stored", "received": r["received"]}, 400 if err else 200)
             if path == "/api/cancel":
                 if not config.print_cancellable():
                     return self.reply({"ok": "nothing to stop"})

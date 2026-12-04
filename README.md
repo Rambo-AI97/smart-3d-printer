@@ -89,6 +89,7 @@ Try it: `p3d sheet examples/shelf_bracket.py`. Library and workflow: [Shape work
 - [Shape workflow](docs/shapes.md): design sheet, build123d parts library, `p3d build`
 - [Data recorded](docs/data.md): log columns, per-print samples, where files live
 - [Calibration](docs/calibration.md): which tests, in which order
+- [Smart-plug power and cost](docs/plug.md): push readings from your home automation
 - [Changelog](CHANGELOG.md)
 - Development: `pip install -e ".[dev,cad]"`, `pytest`, `ruff check .`; privacy hook: `git config core.hooksPath .githooks`
 
