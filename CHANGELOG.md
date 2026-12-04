@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Camera vision** (docs/camera.md)
+- P3 bed-clear check: `p3d cam calib|empty|bedcheck`, dashboard calibration taps, wired into `queue next` / Start next with a "Bed not clear" photo, Start anyway and an ntfy ping.
+- P4 failure watch in shadow mode (`camera_watch`), `p3d cam watch-report`, `scripts/vision_bench.py`. Optional extra `p3d[vision]` (numpy).
+
 **Prototyping** (see docs/proto.md)
 - `p3d make` / `p3d build` record a version per good slice (`--design`, `--note`); `p3d verdict` / `p3d rate` write the outcome back. New `p3d proto` (new, list, show, try, learn, note, diff, restore, best, fits, import).
 - Fit memory: `p3d fit add|lookup`, with `FIT:` warnings when a parameter is at or beyond a known tight/fail value.

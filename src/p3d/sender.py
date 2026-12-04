@@ -301,18 +301,38 @@ def main(path):
         except Exception:
             pass
 
-    def layer_photo(done, sync=False):
-        """Photo of the finished layer `done` (the head is over the part unless parked). Never blocks streaming unless sync."""
+    watcher = [None]
+
+    def watch_frame(p, done, bed_y):
+        """P4 failure watch (shadow by default): runs on the photo thread, errors swallowed inside."""
+        if watcher[0] is None:
+            from .vision import watch
+            if watch.mode() == "off":
+                return
+            watcher[0] = watch.Watcher(job_dir, cmds, layer_at, layer_z, name, job_id)
+        watcher[0].on_frame(p, done, bed_y)
+
+    def layer_photo(done, sync=False, bed_y=None):
+        """Photo of the finished layer `done` (the head is over the part unless parked). Never blocks streaming unless sync.
+        bed_y = nozzle Y at capture (the bed moves in Y), for the failure watch."""
         if done < 1:
             return
         also = ("first_layer",) if done == 1 else ()
         ping = (lambda p: camshots.ping_first_layer(p, name, job_id)) if done == 1 else None
+
+        def after(p):
+            if ping:
+                ping(p)
+            try:
+                watch_frame(p, done, bed_y)
+            except Exception as e:
+                camshots._log(f"watch: {e}")
         if sync:
             p = camshots.snap(job_dir, f"layer{done:04d}", also)
-            if p and ping:
-                camshots.submit(lambda: ping(p))
+            if p:
+                camshots.submit(lambda: after(p))
         else:
-            camshots.snap_async(job_dir, f"layer{done:04d}", also, then=ping)
+            camshots.snap_async(job_dir, f"layer{done:04d}", also, then=after)
 
     def park_shot(layer):
         """--timelapse-park: head to the far corner, wait, photo, back to where it was. Camera trouble costs only time."""
@@ -325,7 +345,7 @@ def main(path):
         lift = round(pos.z + 0.4, 3)
         link.run(["M400", "M83", "G1 E-1 F2400", "G90", f"G1 Z{gcode._fmt(lift)} F600", f"G1 X{gcode._fmt(x)} Y{gcode._fmt(y)} F9000", "M400"])
         time.sleep(0.4)
-        layer_photo(layer - 1, sync=True)
+        layer_photo(layer - 1, sync=True, bed_y=y)
         link.run(["G90", f"G1 X{gcode._fmt(pos.x)} Y{gcode._fmt(pos.y)} F9000", f"G1 Z{gcode._fmt(pos.z)} F600", "G1 E1 F2400"]
                  + (["M82", f"G92 E{gcode._fmt(pos.e)}"] if pos.abs_e else []))
         return True
@@ -354,7 +374,7 @@ def main(path):
                 cur["z_done"] = layer_z.get(lay - 1)
                 run_json()
                 if not park:
-                    layer_photo(lay - 1)
+                    layer_photo(lay - 1, bed_y=pos.y)
         write(i=i)
 
     def hold(n):

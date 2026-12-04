@@ -85,6 +85,8 @@ def cmd_cam(a):
             print(f"{f['file']:32} {f['time']}  layer {f['layer'] or '-'}")
         print(f"{len(fr)} photo(s) in {camshots.cam_dir(d)}")
         return
+    if a.action in ("calib", "empty", "bedcheck", "watch-report"):
+        return cmd_cam_vision(a)
     d = st.get("job_dir") if st.get("job_dir") and pathlib.Path(st["job_dir"]).is_dir() else None
     if not d:
         d = config.get().shots
@@ -92,6 +94,40 @@ def cmd_cam(a):
     if not p:
         sys.exit("no photo: the dashboard (p3d web) must be running with a camera, and camera_photos on")
     print(p)
+
+
+def cmd_cam_vision(a):
+    """p3d cam calib|empty|bedcheck|watch-report (docs/camera.md: P3 bed-clear check, P4 failure watch)."""
+    from . import camshots
+    from .vision import bedclear, watch
+    if a.action == "watch-report":
+        jobs = None if a.all or not a.job else [pathlib.Path(a.job).name]
+        print(watch.format_report(watch.report(jobs)))
+        return
+    img = camshots.fetch_frame()
+    if not img:
+        sys.exit("no camera picture: the dashboard (p3d web) must be running with the camera")
+    try:
+        if a.action == "calib":
+            if not a.corners or len(a.corners) != 4:
+                sys.exit("p3d cam calib --corners x,y x,y x,y x,y   (pixels; bed corners in this order: X0Y0, Xmax Y0, Xmax Ymax, X0 Ymax; or tap them in the dashboard camera card)")
+            pts = [[float(v) for v in c.split(",")] for c in a.corners]
+            bedclear.calibrate(img, pts, empty=not a.no_empty)
+            print("bed calibrated" + ("" if a.no_empty else ", this picture saved as the empty-bed reference"))
+        elif a.action == "empty":
+            bedclear.save_empty(img)
+            print("empty-bed reference saved")
+        else:
+            r = bedclear.check(img, bed_y=a.bed_y)
+            print({True: "CLEAR", False: "NOT CLEAR", None: "UNKNOWN"}[r["clear"]], "-", r["note"])
+            for b in r["blobs"][:8]:
+                print(f"  object at x {b['x_mm']:.0f} y {b['y_mm']:.0f} mm, {b['area_mm2']:.0f} mm2")
+            if r.get("frame"):
+                print("photo:", r["frame"])
+            if r.get("model_opinion"):
+                print("model:", {k: v for k, v in r["model_opinion"].items() if k in ("objects", "secs")})
+    except ValueError as e:
+        sys.exit(str(e))
 
 
 def cmd_pause(a):
@@ -740,11 +776,16 @@ COMMANDS = {
          [A("action", choices=["add", "list", "remove", "move", "next"], nargs="?", default="list"),
           A("arg", nargs="?"), A("arg2", nargs="?"),
           A("--note"), A("--force", action="store_true", help="next: ignore the spool check"),
+          A("--start-anyway", action="store_true", help="next: start even if the camera says the bed is not clear"),
           A("--pause-at-layer", type=int, action="append", metavar="N", help="add: pause before layer N when it starts; repeat"),
           A("--timelapse-park", action="store_true", help="add: park the head out of view for each layer photo (about 2 s per layer more)"),
           A("--notify", action="store_true", help="next: desktop notification with the result")]),
-        ("cam", cmd_cam, "job photos: snap [--tag x] (into the running job) | frames JOB (list the photos of a job)",
-         [A("action", choices=["snap", "frames"]), A("job", nargs="?"), A("--tag", default="manual")]),
+        ("cam", cmd_cam, "camera: snap [--tag x] | frames JOB | calib --corners ... | empty | bedcheck | watch-report [JOB|--all]",
+         [A("action", choices=["snap", "frames", "calib", "empty", "bedcheck", "watch-report"]), A("job", nargs="?"), A("--tag", default="manual"),
+          A("--corners", nargs=4, metavar="X,Y", help="calib: the 4 bed corners in the picture (X0Y0, XmaxY0, XmaxYmax, X0Ymax)"),
+          A("--no-empty", action="store_true", help="calib: do not also save this picture as the empty-bed reference"),
+          A("--bed-y", type=float, help="bedcheck: nozzle Y the bed stood at (default: assumed parked)"),
+          A("--all", action="store_true", help="watch-report: every job")]),
         ("wait", cmd_wait, "block until the current job's first layer or its end (exit 0 = done)",
          [A("until", choices=["layer", "done"]), A("--job", help="job id (default: the current one)"),
           A("--interval", type=float, default=5, help=argparse.SUPPRESS),

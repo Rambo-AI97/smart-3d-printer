@@ -12,6 +12,14 @@ class Refuse(Exception):
     """A print must not start; the message says why and what to do."""
 
 
+class BedNotClear(Refuse):
+    """The camera sees something on the plate (P3). .result carries the check result (photo path, blobs)."""
+
+    def __init__(self, msg, result=None):
+        super().__init__(msg)
+        self.result = result or {}
+
+
 def service_dir():
     return config.XDG_CONFIG / "systemd/user"
 
@@ -187,8 +195,9 @@ def printer_unplugged():
     return ""
 
 
-def queue_next(force=False, notify=False):
-    """Start the head of the queue. Assumes the bed is clear. Returns the message; raises Refuse (after notifying)."""
+def queue_next(force=False, notify=False, bed_ok=False):
+    """Start the head of the queue. With a calibrated camera the bed is checked first: not clear -> BedNotClear (a Refuse; bed_ok=True =
+    "Start anyway" skips it), unknown -> starts with a note. Returns the message; raises Refuse (after notifying)."""
     q = q_load()
     try:
         why = next_refusal(q)
@@ -197,12 +206,28 @@ def queue_next(force=False, notify=False):
         head = q[0]
         if not pathlib.Path(head["gcode"]).exists():
             raise Refuse(f"{head['name']}: G-code is gone, remove it: p3d queue remove 1")
+        from .vision import bedclear
+        try:
+            checked, bed_note = bedclear.pre_start(bed_ok)
+        except Refuse:
+            raise
+        except Exception:   # a vision problem never blocks a start
+            checked, bed_note = None, ""
         msg = start(head["gcode"], force=force, pause_at=head.get("pause_at", []), stop_cooldown=True)
         q_save(q[1:])
-        config.notify("Queued print started", f"{head['name']} (bed assumed clear)", "printer", quip_event="print_start")
+        how = "bed checked: clear" if checked and checked.get("clear") else "bed assumed clear"
+        config.notify("Queued print started", f"{head['name']} ({bed_note or how})", "printer", quip_event="print_start")
         if notify:
-            config.desktop_notify("3D printer", f"Started {head['name']} (bed assumed clear)")
-        return msg
+            config.desktop_notify("3D printer", f"Started {head['name']} ({bed_note or how})")
+        return msg + (f"\n  note: {bed_note}" if bed_note else "")
+    except BedNotClear as e:
+        r = e.result or {}
+        config.notify("Hephaestus: Bed not clear", f"{head['name']} was not started. {r.get('reason', '')}. Clear the plate, or start it anyway.",
+                      "warning", actions=f"http, Start anyway, {config.web_base()}/api/queue/next?bed_ok=1, method=POST", urgent=True,
+                      attach=r.get("frame") or None)
+        if notify:
+            config.desktop_notify("3D printer: not started", str(e))
+        raise
     except Refuse as e:
         config.notify("Print NOT started", str(e), "warning", urgent=True)
         if notify:
@@ -267,7 +292,7 @@ def cmd_queue(a):
             q_save(q_move(q, int(a.arg or 0), int(getattr(a, "arg2", None) or 0)))
             print("moved; queue order saved")
         elif a.action == "next":
-            print(queue_next(a.force, a.notify))
+            print(queue_next(a.force, a.notify, getattr(a, "start_anyway", False)))
         else:
             for n, e in enumerate(q, 1):
                 pause_txt = f"  [pause before layer {', '.join(map(str, e['pause_at']))}]" if e.get("pause_at") else ""

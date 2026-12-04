@@ -276,3 +276,10 @@ def failed_ping(photo, name, reason):
         return False
     return config.notify("Hephaestus: Print FAILED", f"{name}: {reason}", "warning", urgent=True,
                          quip_event="print_failed", attach=photo)
+
+
+def watch_ping(photo, name, layer, why, pausing=False):
+    """Failure-watch alert (camera_watch = alert | pause only; shadow mode never pings)."""
+    msg = f"{name}: layer {layer}. {why}." + (" The print pauses at the next layer change." if pausing else " Look at the photo.")
+    return config.notify("Hephaestus: Possible print failure", msg, "warning", urgent=True, attach=photo,
+                         actions=f"http, Pause, {_base()}/api/pause, method=POST; http, Cancel, {_base()}/api/cancel, method=POST")

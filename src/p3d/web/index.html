@@ -131,6 +131,7 @@ body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:sta
 <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
 <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
 <symbol id="i-film" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></symbol>
 <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></symbol>
 </defs></svg>
 <h1><span class="t"><svg class="ic"><use href="#i-printer"/></svg>Printer</span> <span id="upd">connecting...</span></h1>
@@ -164,7 +165,19 @@ body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:sta
 <section class="card hide" id="camcard"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><div class="lab"><svg class="ic"><use href="#i-cam"/></svg> Camera</div>
   <div><button class="act" id="cam-tg" onclick="camPaused=!camPaused;camSync()" style="margin:0 6px 0 0;padding:6px 12px"></button><button class="act" onclick="camFull()" style="margin:0;padding:6px 12px"><svg class="ic"><use href="#i-full"/></svg>Full screen</button></div></div>
   <img id="cam" alt="printer camera" style="display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:12px;margin-top:10px" onerror="camErr()">
-  <div class="msg" id="cam-msg"></div></section>
+  <div class="msg" id="cam-msg"></div>
+  <div class="msg" id="cam-st"></div>
+  <div class="row" id="cam-cal" style="gap:6px">
+    <button class="act" id="cb-cal" onclick="calStart()" style="margin:6px 0 0;padding:6px 12px" title="Tap the 4 bed corners on a picture (once per camera position)"><svg class="ic"><use href="#i-target"/></svg>Calibrate bed</button>
+    <button class="act" id="cb-empty" onclick="bedPost('/api/bed/empty')" style="margin:6px 0 0;padding:6px 12px"><svg class="ic"><use href="#i-check"/></svg>Bed is empty now - save reference</button>
+    <button class="act" id="cb-check" onclick="bedPost('/api/bed/check')" style="margin:6px 0 0;padding:6px 12px"><svg class="ic"><use href="#i-cam"/></svg>Check bed now</button></div>
+  <div id="cal-box" class="hide"><div class="msg" id="cal-hint"></div>
+    <div style="position:relative;margin-top:8px"><img id="cal-img" alt="camera picture to tap the bed corners on" style="display:block;width:100%;height:auto;border-radius:12px;cursor:crosshair;background:#000" onclick="calTap(event)">
+      <svg id="cal-svg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none" fill="none" stroke-width="2"></svg></div>
+    <div class="row" style="gap:6px;align-items:center"><button class="act" onclick="calUndo()" style="margin:6px 0 0;padding:6px 12px"><svg class="ic"><use href="#i-redo"/></svg>Undo</button>
+      <button class="act go" id="cal-save" onclick="calSave()" style="margin:6px 0 0;padding:6px 12px"><svg class="ic"><use href="#i-check"/></svg>Save</button>
+      <button class="act" onclick="calStop()" style="margin:6px 0 0;padding:6px 12px"><svg class="ic"><use href="#i-x"/></svg>Cancel</button>
+      <label class="msg" style="margin:6px 0 0"><input type="checkbox" id="cal-empty" checked> the bed is empty in this picture: also save it as the reference</label></div></div></section>
 <section class="card"><div class="lab">Print queue (approved jobs)</div><div id="queue" style="margin-top:6px">–</div>
   <button class="act" id="b-next" onclick="if(confirm('Start the next queued print? The bed must be clear.'))post('/api/queue/next','m-q')">Start next print</button><div class="msg" id="m-q"></div></section>
 <section class="card">
@@ -380,6 +393,7 @@ addEventListener('resize',()=>{if(curTab==='hist'){drawHist()}else if(curTab==='
 // ---- controls, queue ----
 async function post(url,msgId,body){const m=$(msgId);m.textContent='...';
   try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}),j=await r.json();
+    if(j.bed){m.innerHTML=bedBlock(j,"post('/api/queue/next?bed_ok=1','"+msgId+"')")}else
     m.textContent=r.status===403?'Not allowed from this device (add its address to control_from in the p3d config)':(j.ok||j.error||'done');
     tick();queueLoad();return j}catch(e){m.textContent='failed: '+e;return{}}}
 async function queueLoad(){try{const q=await (await fetch('/api/queue',{cache:'no-store'})).json();
@@ -395,6 +409,44 @@ function camErr(){const img=$('cam');if(!img.dataset.on)return;delete img.datase
 function camFull(){const img=$('cam');(img.requestFullscreen||img.webkitRequestFullscreen||(()=>zoom('/api/cam.jpg?t='+Date.now(),'Camera'))).call(img)}
 fetch('/api/cam').then(r=>r.json()).then(c=>{camOk=c.available;$('camcard').classList.toggle('hide',!camOk);camSync()}).catch(()=>{});
 document.addEventListener('visibilitychange',camSync);
+// ---- bed-clear check + failure watch (camera card) ----
+let BED={},CAL=[];
+const CALHINT=['1 of 4: tap the corner where X=0 and Y=0 (the nozzle goes there when homing)','2 of 4: tap the other end of the same edge (X max, Y=0)','3 of 4: tap the far corner (X max, Y max)','4 of 4: tap the last corner (X=0, Y max)'];
+function bedLine(){const b=BED,w=b.watch||{};let t=[];
+  t.push(b.watch_mode==='off'?'Watch: off':w.verdict==='idle'?'Watch: idle ('+b.watch_mode+')':w.verdict==='waiting'?'Watch: waiting for the first layer photo ('+b.watch_mode+')':'Watch: '+w.verdict+' ('+b.watch_mode+', layer '+w.layer+')'+(w.reasons&&w.reasons.length?' - '+w.reasons[0]:''));
+  const l=b.last||{};
+  t.push(!b.numpy?'Bed: unavailable (numpy missing)':!b.calibrated?'Bed: not calibrated':!b.empty?'Bed: no empty reference yet':l.clear===true?'Bed: clear ('+(l.time||'').slice(11,16)+')':l.clear===false?'Bed: not clear ('+(l.time||'').slice(11,16)+')':l.time?'Bed: unknown - '+esc(l.reason||''):'Bed: calibrated, not checked yet');
+  $('cam-st').textContent=t.join('  |  ');
+  const run=!!b.printing;
+  const dis=(id,why)=>{const e=$(id);e.disabled=!!why;e.title=why||''};
+  dis('cb-empty',!b.calibrated?'Calibrate the bed corners first':run?'A print is running':'');
+  dis('cb-check',!b.calibrated?'Calibrate the bed corners first':!b.empty?'Save the empty-bed reference first':run?'A print is running':'');
+  $('cb-empty').title=$('cb-empty').title||'Use when the plate is clear: this picture becomes the comparison for every check';
+  $('cb-check').title=$('cb-check').title||'Compare the bed now with the empty reference (the bed is checked wherever it stands; park it first for best results)'}
+async function bedLoad(){try{BED=await (await fetch('/api/bed',{cache:'no-store'})).json();bedLine()}catch(e){}}
+async function bedPost(url){const m=$('cam-msg');m.textContent='...';
+  try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),j=await r.json();
+    m.textContent=r.status===403?'Not allowed from this device (add its address to control_from in the p3d config)':(j.ok||j.error||'done');
+    if(j.result&&j.result.frame)m.innerHTML=esc(m.textContent)+'<br><img src="/api/bed/last.jpg?t='+Date.now()+'" alt="bed check" style="max-width:100%;border-radius:10px;margin-top:6px">';
+    bedLoad()}catch(e){m.textContent='failed: '+e}}
+async function calStart(){camPaused=true;camSync();CAL=[];$('cal-box').classList.remove('hide');$('cal-img').src='/api/cam.jpg?t='+Date.now();calDraw()}
+function calStop(){$('cal-box').classList.add('hide');CAL=[];camPaused=false;camSync()}
+function calTap(e){if(CAL.length>=4)return;const im=$('cal-img'),r=im.getBoundingClientRect();
+  CAL.push([(e.clientX-r.left)/r.width*im.naturalWidth,(e.clientY-r.top)/r.height*im.naturalHeight]);calDraw()}
+function calUndo(){CAL.pop();calDraw()}
+function calDraw(){const im=$('cal-img'),W=im.naturalWidth||1280,H=im.naturalHeight||720,u=W/600;
+  $('cal-svg').setAttribute('viewBox','0 0 '+W+' '+H);
+  let g='';if(CAL.length>1)g+='<polyline points="'+CAL.concat(CAL.length===4?[CAL[0]]:[]).map(p=>p.join(',')).join(' ')+'" stroke="var(--acc)" stroke-width="'+2*u+'"/>';
+  CAL.forEach((p,i)=>{g+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+8*u+'" stroke="var(--acc)" stroke-width="'+2*u+'"/><text x="'+(p[0]+11*u)+'" y="'+(p[1]-9*u)+'" fill="var(--acc)" stroke="none" font-size="'+22*u+'">'+(i+1)+'</text>'});
+  $('cal-svg').innerHTML=g;
+  $('cal-hint').textContent=(CAL.length<4?CALHINT[CAL.length]:'All 4 corners set. Save, or Undo to fix one.')+'. The bed must stand at Y='+(BED.park_y||'park')+' (where a cancelled print leaves it).';
+  const sv=$('cal-save');sv.disabled=CAL.length<4;sv.title=CAL.length<4?'Tap all 4 bed corners first':''}
+async function calSave(){const m=$('cam-msg');m.textContent='...';
+  try{const r=await fetch('/api/bed/calib',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({corners:CAL,empty:$('cal-empty').checked})}),j=await r.json();
+    m.textContent=j.ok||j.error||'done';if(r.ok)calStop();bedLoad()}catch(e){m.textContent='failed: '+e}}
+$('cal-img').addEventListener('load',calDraw);
+bedLoad();setInterval(()=>{if(curTab==='live'&&document.visibilityState==='visible')bedLoad()},10000);
+const bedBlock=(j,fn)=>`<div class="bedblk"><b>Bed not clear.</b> ${esc(j.error||'')}<br><img src="${esc(j.bed.photo)}?t=${Date.now()}" alt="photo of the bed with the objects boxed" style="max-width:100%;border-radius:10px;margin:6px 0"><br><button class="act go" onclick="${fn}" style="margin:0"><svg class="ic"><use href="#i-play"/></svg>Start anyway</button></div>`;
 function zoom(src,name){if(!src)return;$('lb-img').src=src;$('lb-t').textContent=decodeURIComponent(name||'');$('lb').showModal()}
 const mins=m=>{m=Math.round(+m);return m>=60?Math.floor(m/60)+' h '+(m%60)+' min':m+' min'};
 let LOADED={material:'',source:''};
@@ -512,6 +564,7 @@ async function moveIdea(id,st){await post('/api/ideas','m-i',{action:'move',id:i
 let CT={},lvlSeen='';
 async function ctl(url){const m=$('m-bar');m.textContent='...';
   try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),j=await r.json();
+    if(j.bed){m.innerHTML=bedBlock(j,"ctl('/api/queue/next?bed_ok=1')")}else
     m.textContent=r.status===403?'Not allowed from this device (add its address to control_from in the p3d config)':(j.ok||j.error||'done');
     tick();queueLoad();ctlLoad()}catch(e){m.textContent='failed: '+e}}
 document.addEventListener('toggle',e=>{if(e.target.matches&&e.target.matches('details.menu')&&e.target.open)document.querySelectorAll('details.menu[open]').forEach(d=>{if(d!==e.target)d.open=false})},true);

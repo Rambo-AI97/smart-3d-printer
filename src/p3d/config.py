@@ -53,6 +53,11 @@ DEFAULTS = {
     "camera_photos": True,   # job photos: start, every layer, first layer, end, failed, paused (needs the dashboard running; see docs/camera.md)
     "camera_ping_first_layer": True,  # ntfy photo after layer 1 with a Pause button
     "camera_ping_done": True,         # ntfy photo when the plate is ready to clear / the print failed
+    "camera_watch": "shadow",   # failure watch (docs/camera.md P4): shadow = log only | alert = ping with photo + Pause | pause = also pause | off
+    "camera_bed_park_y": 0,     # nozzle Y the bed stands at for calibration / bed check; 0 = park_y (bed pushed to the front)
+    "camera_blob_min_mm2": 100, # bed check: an object smaller than this (mm2 on the plate) does not count
+    "camera_mount": "frame",    # frame = camera fixed to the printer frame | gantry = rides the X gantry (watch geometry off)
+    "camera_model": "qwen3.5:9b",  # local Ollama vision model for tie-breaks/second opinions (logged); empty = off
     "camera_park_xy": [],    # --timelapse-park: where the head waits while the photo is taken; empty = the bed's far corner
     "dashboard_url": "",     # base URL used in ntfy action buttons (e.g. http://myhost:8765); empty = found at run time
     "cancel_from": [],       # extra IPs allowed to POST /api/cancel (localhost always is), e.g. a home server

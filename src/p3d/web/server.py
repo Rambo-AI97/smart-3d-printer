@@ -23,6 +23,39 @@ def cam():
     return camera.get(c.camera_device, int(w), int(h), int(c.camera_fps))
 
 
+def bed_status():
+    """Camera card status line: calibration, last bed check and the failure watch of the running job."""
+    from ..vision import bedclear, watch
+    st = bedclear.status()
+    st["watch_mode"] = watch.mode()
+    s = read_state()
+    d = job_dir(s) if s.get("status") in ("printing", "paused") else None
+    st["printing"] = bool(d)
+    rows = watch.read_rows(d) if d else []
+    st["watch"] = ({"verdict": rows[-1]["verdict"], "layer": rows[-1].get("layer"), "reasons": rows[-1].get("reasons", []), "frames": len(rows)} if rows
+                   else {"verdict": "idle" if not d else "waiting", "frames": 0})
+    return st
+
+
+def bed_post(path, body):
+    """POST /api/bed/check|calib|empty. Returns (reply dict, http code)."""
+    from ..vision import bedclear
+    img = cam().snapshot()
+    if not img:
+        return {"error": "no camera picture"}, 503
+    try:
+        if path == "/api/bed/calib":
+            cal = bedclear.calibrate(img, body.get("corners") or [], empty=bool(body.get("empty", True)))
+            return {"ok": "Bed calibrated" + (" and empty reference saved." if body.get("empty", True) else ". Clear the bed, then save the empty reference."), "bed": bedclear.status()}, 200
+        if path == "/api/bed/empty":
+            bedclear.save_empty(img)
+            return {"ok": "Empty-bed reference saved.", "bed": bedclear.status()}, 200
+        r = bedclear.check(img)
+        return {"ok": r["note"], "result": {k: v for k, v in r.items() if k != "model_opinion"}, "bed": bedclear.status()}, 200
+    except ValueError as e:
+        return {"error": str(e)}, 409
+
+
 def job_dir(s):
     d = s.get("job_dir")
     if d and pathlib.Path(d).is_dir():
@@ -1322,6 +1355,12 @@ class H(BaseHTTPRequestHandler):
                 self.send(cam().error.encode() or b"no picture", "text/plain", 503)
         elif path == "/api/cam.mjpg":
             self.cam_stream()
+        elif path == "/api/bed":
+            self.send(json.dumps(bed_status()).encode(), "application/json")
+        elif path == "/api/bed/last.jpg":
+            from ..vision import bedclear
+            f = bedclear.last_file()
+            self.send(f.read_bytes(), "image/jpeg") if f.exists() else self.send(b"", "text/plain", 404)
         elif path == "/api/preview.png":
             d = job_dir(read_state())
             p = d / "preview.png" if d else None
@@ -1446,7 +1485,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0]
         if path not in ("/api/cancel", "/api/pause", "/api/pause/remove", "/api/resume", "/api/queue/next",
-                        "/api/queue/move", "/api/verdict", "/api/proto",
+                        "/api/queue/move", "/api/verdict", "/api/proto", "/api/bed/check", "/api/bed/calib", "/api/bed/empty",
                         "/api/queue/remove", "/api/queue/add", "/api/models/slice", "/api/models/delete", "/api/ideas", "/api/retry",
                         "/api/cooldown", "/api/level", "/api/level/show", "/api/level/stop", "/api/knowledge/save", "/api/spool", "/api/upload", "/api/upload/link",
                         "/api/fil/heat", "/api/fil/extrude", "/api/fil/retract", "/api/fil/unload", "/api/fil/done"):
@@ -1542,11 +1581,18 @@ class H(BaseHTTPRequestHandler):
                 except SystemExit as e:
                     return self.reply({"error": str(e)}, 409)
                 return self.reply({"ok": f"{r['name']}: {r['state']}"})
+            if path in ("/api/bed/check", "/api/bed/calib", "/api/bed/empty"):
+                r, code = bed_post(path, self.body())
+                return self.reply(r, code)
             if path == "/api/queue/next":
                 try:
                     if level_running():
                         raise runner.Refuse("a bed check is running")
-                    return self.reply({"ok": runner.queue_next(notify=True)})
+                    q = urllib.parse.parse_qs(self.path.partition("?")[2])
+                    return self.reply({"ok": runner.queue_next(notify=True, bed_ok=bool(self.body().get("bed_ok")) or q.get("bed_ok", [""])[0] in ("1", "true"))})
+                except runner.BedNotClear as e:
+                    r = e.result or {}
+                    return self.reply({"error": str(e), "bed": {"reason": r.get("reason", ""), "blobs": r.get("blobs", []), "photo": "/api/bed/last.jpg"}}, 409)
                 except runner.Refuse as e:
                     return self.reply({"error": str(e)}, 409)
             if path == "/api/spool":

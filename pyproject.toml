@@ -16,10 +16,12 @@ classifiers = ["Operating System :: POSIX :: Linux", "Programming Language :: Py
 [project.optional-dependencies]
 # CAD/engineering libs (p3d sheet, build, check, stress, orient). build123d supports Python 3.11-3.14; 3.12 is the tested one.
 cad = ["build123d", "trimesh", "manifold3d", "shapely", "numpy", "scipy", "matplotlib", "pillow"]
+# camera vision (bed-clear check, failure watch); without numpy the checks report "unavailable" and nothing else changes
+vision = ["numpy>=1.26"]
 bambu = ["paho-mqtt>=2"]
 # MCP server (p3d mcp): prototype versions, fit memory and seam pictures as tools for an AI assistant
 mcp = ["mcp>=1.2"]
-all = ["p3d[cad]", "p3d[bambu]", "p3d[mcp]"]
+all = ["p3d[cad]", "p3d[bambu]", "p3d[mcp]", "p3d[vision]"]
 dev = ["pytest>=7", "ruff>=0.5"]
 
 [project.scripts]
