@@ -222,14 +222,14 @@ body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:sta
 <section class="card"><div class="lab">Print queue: runs top to bottom</div><div class="msg" id="pq-fil"></div><div class="msg" id="m-pq"></div><div id="pq-list" class="pcards">–</div></section>
 </div>
 <div id="ph" class="hide">
-<section class="card"><div class="lab">Past prints (newest 50)</div><div class="msg" id="m-ph"></div><div id="ph-list" class="pcards">–</div></section>
+<section class="card"><div class="lab">Past prints (newest 50)</div><div class="chips" id="ph-chips"></div><div class="msg" id="m-ph"></div><div id="ph-list" class="pcards">–</div></section>
 </div>
 <div id="pm" class="hide">
 <section class="card upl"><div class="lab">Add a print from this phone (never starts or queues by itself)</div>
 <div class="row"><input type="file" id="up-f-pm" accept=".stl,.3mf,.obj,.step,.stp,.zip"><button class="act go" style="margin:0" onclick="upFile('pm')">Upload &amp; slice</button></div>
 <div class="row"><input type="text" id="up-l-pm" placeholder="or paste a Printables model link"><button class="act" style="margin:0" onclick="upLink('pm')">Fetch</button></div>
 <div class="msg" id="up-m-pm">.stl .3mf .obj .zip up to 100 MB. It is sliced with the loaded filament, standard quality; check the card in Models, then add it to the queue.</div></section>
-<section class="card"><div class="lab">Models: slice with the loaded filament and add to the queue (never starts a print)</div><div class="msg" id="pm-fil"></div><div class="msg" id="m-pm"></div><div id="pm-list" class="pcards">–</div></section>
+<section class="card"><div class="lab">Models: slice with the loaded filament and add to the queue (never starts a print)</div><div class="msg" id="pm-fil"></div><div class="chips" id="pm-chips"></div><div class="msg" id="m-pm"></div><div id="pm-list" class="pcards">–</div></section>
 </div>
 <div id="pt" class="hide">
 <section class="card"><div class="row" style="align-items:center;justify-content:space-between"><div class="lab">Prototypes (never starts or queues a print)</div><button class="act" style="margin:0" onclick="ptNew()">+ New prototype</button></div>
@@ -467,7 +467,11 @@ async function pqLoad(){let q;try{q=await (await fetch('/api/queue',{cache:'no-s
     ${i?'':`<button class="act" onclick="qNext('${esc(e.sliced)}')">Print next now</button>`}</div></div></div>`).join('')||'The queue is empty.'}
 async function qMove(n,to,name){await post('/api/queue/move','m-pq',{n:n,to:to,name:decodeURIComponent(name)});pqLoad()}
 async function qRemove(n,name){if(!confirm('Remove #'+n+' from the queue?'))return;await post('/api/queue/remove','m-pq',{n:n,name:decodeURIComponent(name)});pqLoad()}
-async function phLoad(){let h;try{h=await (await fetch('/api/history/cards',{cache:'no-store'})).json()}catch(e){return}
+// filament filter chips (Fridge #43): All / PETG / TPU / PLA on past prints and models
+const FILS=['','PETG','TPU','PLA'];let phF='',pmF='';
+const filChips=(id,cur,fn)=>{$(id).innerHTML=FILS.map(f=>`<button class="${f===cur?'on':''}" onclick="${fn}('${f}')">${f||'All'}</button>`).join('')};
+function phFil(f){phF=f;phLoad()}function pmFil(f){pmF=f;pmLoad()}
+async function phLoad(){let h;filChips('ph-chips',phF,'phFil');try{h=await (await fetch('/api/history/cards'+(phF?'?filament='+phF:''),{cache:'no-store'})).json()}catch(e){return}
   await loadFil();
   $('ph-list').innerHTML=h.map((r,n)=>`<div class="pc">${pic(r.job,r.name)}<div><div class="t">${esc(r.name)}</div>
     <div style="margin-top:4px"><span class="badge ${esc(r.status)}" style="margin:0">${esc(r.status)}</span> <span class="stars">${'&#9733;'.repeat(+r.rating||0)}</span></div>
@@ -490,12 +494,13 @@ function tlPlay(n){const c=CP[n],b=$('tlp-'+n);if(!c)return;if(c.timer){clearInt
 // ---- models library ----
 const TASK={};
 async function pmLoad(){let m;try{m=await (await fetch('/api/models',{cache:'no-store'})).json()}catch(e){return}
-  $('pm-fil').innerHTML=await loadFil();
+  $('pm-fil').innerHTML=await loadFil();filChips('pm-chips',pmF,'pmFil');
+  if(pmF)m=m.filter(e=>(e.printed||[]).includes(pmF));
   $('pm-list').innerHTML=m.map(e=>{const t=TASK[e.id]||{};const id=encodeURIComponent(e.id);
     return `<div class="pc">${e.picture?`<img loading="lazy" src="/api/model.png?id=${id}" alt="" onclick="zoom(this.src,'${encodeURIComponent(e.name)}')">`:'<div class="ph">no picture</div>'}<div>
-    <div class="t">${esc(e.name)}</div><div class="m">${[esc(e.date||''),esc(e.folder||'models')].filter(Boolean).join(' · ')}</div>
+    <div class="t">${esc(e.name)}</div><div class="m">${[esc(e.date||''),esc(e.folder||'models'),(e.printed||[]).length&&'printed in '+e.printed.join(', ')].filter(Boolean).join(' · ')}</div>
     <div class="m" id="t-${id}">${esc(t.msg||e.info||'')}</div>
-    <div class="btns"><button class="act go" ${t.state==='running'||!LOADED.material?'disabled':''} onclick="mSlice('${id}')">Slice &amp; add to queue</button><button class="act" onclick="openReslice('model','${id}')">Reslice...</button><button class="act del" onclick="mDelete('${id}')">Delete</button></div></div></div>`}).join('')||'No models found.'}
+    <div class="btns"><button class="act go" ${t.state==='running'||!LOADED.material?'disabled':''} onclick="mSlice('${id}')">Slice &amp; add to queue</button><button class="act" onclick="openReslice('model','${id}')">Reslice...</button><button class="act del" onclick="mDelete('${id}')">Delete</button></div></div></div>`}).join('')||''+(pmF?'No models printed in '+pmF+' yet.':'No models found.')}
 async function mDelete(id){const mid=decodeURIComponent(id),n=mid.split('/').pop().replace(/\.stl$/i,'');
   if(!confirm('Delete the model "'+n+'"?\n\nIt disappears from this list (moved to models/.trash, so it can still be recovered).'))return;
   await post('/api/models/delete','m-pm',{id:mid});pmLoad()}

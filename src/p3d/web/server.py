@@ -87,9 +87,12 @@ def job_id_of(gcode):
     return ""
 
 
-def history_cards(limit=50):
-    """Newest-first past prints with picture ids, for the History page."""
+def history_cards(limit=50, filament=""):
+    """Newest-first past prints with picture ids, for the History page. filament="TPU" keeps only that material
+    (searched over the whole log, then limited), for the filament filter chips (Fridge note #43)."""
     rows = [r for r in read_csv("print_log.csv") if r.get("status") in ("done", "cancelled", "failed")]
+    if filament:
+        rows = [r for r in rows if (r.get("filament") or "").upper() == filament.upper()]
     out = []
     for r in rows[::-1][:limit]:
         c = {k: r.get(k) or "" for k in ("date", "name", "status", "actual_min", "est_min", "grams", "grams_used", "filament", "rating")}
@@ -323,6 +326,13 @@ def model_list():
     """Printable library, newest first: every *.stl under models/ (id = path relative to it), with the sibling .png
     if present. Hidden folders (.trash) are skipped."""
     root, out = models_dir(), []
+    printed = {}  # resolved STL path -> materials it was printed in (filament filter chips, note #43)
+    for r in read_csv("print_log.csv"):
+        if r.get("model") and r.get("filament"):
+            try:
+                printed.setdefault(str(pathlib.Path(r["model"]).resolve()), set()).add(r["filament"].upper())
+            except Exception:
+                pass
     for p in root.rglob("*.stl") if root.is_dir() else []:
         rel = p.relative_to(root)
         if any(part.startswith(".") for part in rel.parts):
@@ -330,6 +340,7 @@ def model_list():
         mt = p.stat().st_mtime
         out.append({"id": rel.as_posix(), "name": p.stem, "folder": rel.parent.as_posix() if rel.parent.as_posix() != "." else "",
                     "picture": p.with_suffix(".png").is_file(), "mtime": mt, "info": _slice_info(p),
+                    "printed": sorted(printed.get(str(p.resolve()), ())),
                     "date": datetime.datetime.fromtimestamp(mt).strftime("%Y-%m-%d %H:%M")})
     return sorted(out, key=lambda m: -m["mtime"])
 
@@ -1394,7 +1405,8 @@ class H(BaseHTTPRequestHandler):
         elif path == "/api/history":
             self.send(json.dumps(history()).encode(), "application/json")
         elif path == "/api/history/cards":
-            self.send(json.dumps(history_cards()).encode(), "application/json")
+            fil = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("filament", [""])[0]
+            self.send(json.dumps(history_cards(filament=fil[:16])).encode(), "application/json")
         elif path.startswith("/api/job/") and path.endswith("/preview.png"):
             jid = pathlib.Path(path[len("/api/job/"):-len("/preview.png")]).name  # basename only
             p = config.get().jobs / jid / "preview.png"
