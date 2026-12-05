@@ -414,7 +414,11 @@ const esc=s=>String(s).replace(/[<>&]/g,'');
 addEventListener('resize',()=>{if(curTab==='hist'){drawHist()}else if(curTab==='stats'&&ST){drawStats()}});
 
 // ---- controls, queue ----
-async function post(url,msgId,body){const m=$(msgId);m.textContent='...';
+let STARTING=false;const isStart=u=>u.startsWith('/api/queue/next');
+function startLock(on){STARTING=on;for(const id of['c-next','b-next']){const b=$(id);if(!b)continue;if(on){b.disabled=true;b.title='starting the print, one moment';b.dataset.t=b.textContent;b.textContent='Starting...'}else{if(b.dataset.t){b.textContent=b.dataset.t;delete b.dataset.t}b.title='';b.disabled=false}}if(!on){queueLoad();ctlLoad()}}
+async function post(url,msgId,body){if(isStart(url)){if(STARTING)return{};startLock(true)}const m=$(msgId);m.textContent=isStart(url)?'Starting... (powering the printer on can take a minute)':'...';
+  try{return await post0(url,m,msgId,body)}finally{if(isStart(url))startLock(false)}}
+async function post0(url,m,msgId,body){
   try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}),j=await r.json();
     if(j.bed){m.innerHTML=bedBlock(j,"post('/api/queue/next?bed_ok=1','"+msgId+"')")}else
     m.textContent=r.status===403?'Not allowed from this device (add its address to control_from in the p3d config)':(j.ok||j.error||'done');
@@ -590,7 +594,9 @@ async function addIdea(){const t=$('i-text').value.trim();if(!t)return;const j=a
 async function moveIdea(id,st){await post('/api/ideas','m-i',{action:'move',id:id,status:st});loadIdeas()}
 // ---- controls bar ----
 let CT={},lvlSeen='';
-async function ctl(url){const m=$('m-bar');m.textContent='...';
+async function ctl(url){if(isStart(url)){if(STARTING)return;startLock(true)}const m=$('m-bar');m.textContent=isStart(url)?'Starting... (powering the printer on can take a minute)':'...';
+  try{await ctl0(url,m)}finally{if(isStart(url)){startLock(false);ctlLoad()}}}
+async function ctl0(url,m){
   try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),j=await r.json();
     if(j.bed){m.innerHTML=bedBlock(j,"ctl('/api/queue/next?bed_ok=1')")}else
     m.textContent=r.status===403?'Not allowed from this device (add its address to control_from in the p3d config)':(j.ok||j.error||'done');

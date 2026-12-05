@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import subprocess
+import threading
 import time
 
 from . import config, pause, spools
@@ -195,10 +196,47 @@ def printer_unplugged():
     return ""
 
 
+RECENT_START_S = 300
+_START_LOCK = threading.Lock()
+
+
+def _start_mark():
+    return config.get().data / "last_queue_start.json"
+
+
+def mark_start(name):
+    try:
+        _start_mark().parent.mkdir(parents=True, exist_ok=True)
+        _start_mark().write_text(json.dumps({"name": name, "t": time.time()}))
+    except OSError:
+        pass
+
+
+def recent_start():
+    """Name of the queued job started in the last RECENT_START_S seconds, or ''."""
+    try:
+        d = json.loads(_start_mark().read_text())
+        return d["name"] if time.time() - float(d["t"]) < RECENT_START_S else ""
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
 def queue_next(force=False, notify=False, bed_ok=False):
     """Start the head of the queue. With a calibrated camera the bed is checked first: not clear -> BedNotClear (a Refuse; bed_ok=True =
     "Start anyway" skips it), unknown -> starts with a note. Returns the message; raises Refuse (after notifying)."""
+    if not _START_LOCK.acquire(blocking=False):   # another tap is still powering on / starting: never start twice
+        return "already starting (powering the printer on)"
+    try:
+        return _queue_next(force, notify, bed_ok)
+    finally:
+        _START_LOCK.release()
+
+
+def _queue_next(force, notify, bed_ok):
     q = q_load()
+    again = recent_start()
+    if again and config.print_cancellable():   # a second tap while the first start is still heating: not an error
+        return f"already started: {again} (heating up)"
     try:
         if q and not config.print_cancellable():
             from . import plug
@@ -220,6 +258,7 @@ def queue_next(force=False, notify=False, bed_ok=False):
             checked, bed_note = None, ""
         msg = start(head["gcode"], force=force, pause_at=head.get("pause_at", []), stop_cooldown=True)
         q_save(q[1:])
+        mark_start(head["name"])
         how = "bed checked: clear" if checked and checked.get("clear") else "bed assumed clear"
         config.notify("Queued print started", f"{head['name']} ({bed_note or how})", "printer", quip_event="print_start")
         if notify:
