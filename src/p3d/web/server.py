@@ -1413,6 +1413,15 @@ class H(BaseHTTPRequestHandler):
         elif path == "/api/history/cards":
             fil = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("filament", [""])[0]
             self.send(json.dumps(history_cards(filament=fil[:16])).encode(), "application/json")
+        elif path.startswith("/api/job/") and path.endswith("/model.stl"):
+            jid = pathlib.Path(urllib.parse.unquote(path[len("/api/job/"):-len("/model.stl")])).name
+            p = job_model(jid)
+            if not (p and p.suffix.lower() == ".stl") and jid and not jid.startswith("."):
+                p = next(iter(sorted((config.get().jobs / jid).glob("*.stl"))), None)
+            if p:
+                self.send(p.read_bytes(), "model/stl")
+            else:
+                self.send(b"no model", "text/plain", 404)
         elif path.startswith("/api/job/") and path.endswith("/preview.png"):
             jid = pathlib.Path(path[len("/api/job/"):-len("/preview.png")]).name  # basename only
             p = config.get().jobs / jid / "preview.png"

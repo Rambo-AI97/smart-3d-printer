@@ -62,6 +62,7 @@ input[type=number]{background:var(--bg);color:var(--fg);border:1px solid var(--l
 .sub button.on{color:var(--fg);border-bottom-color:var(--acc)}
 .pc img,#pv{cursor:zoom-in}dialog#lb{max-width:min(96vw,900px);padding:10px}#lb img{width:100%;max-height:78vh;object-fit:contain;background:var(--pvbg);border-radius:10px;display:block}
 #lb .row{justify-content:space-between;align-items:center;margin-top:8px}
+#lb [hidden]{display:none!important}#lb-3d{width:100%;height:min(70vh,640px);background:var(--pvbg);border-radius:10px;display:block;touch-action:none;cursor:grab}
 .cpan{grid-column:1/-1;min-width:0}.cstrip{display:flex;gap:8px;overflow-x:auto;padding:4px 0}.cstrip figure{margin:0;flex:0 0 auto;text-align:center;font-size:12px;color:var(--mute)}
 .pc .cstrip img,.cpan .tlimg,.ptph img{width:auto;height:auto;max-width:100%;border-radius:8px;background:var(--pvbg);cursor:zoom-in}.cstrip img{height:84px!important;width:auto!important}
 .cpan .tlimg{display:block;width:100%!important;aspect-ratio:16/9;object-fit:contain;margin:6px 0}.tlbar{display:flex;gap:10px;align-items:center}.tlbar input[type=range]{flex:1;min-width:0}.tlbar button.act{margin:0;padding:6px 14px}
@@ -263,7 +264,7 @@ body.embed .card{border-color:rgba(255,245,238,.08)}body.embed #ctl{position:sta
 <section class="card"><div class="lab">Print requests from the Fridge</div><div class="msg" id="m-rq"></div><div id="rq-list" class="tk">–</div></section>
 </div>
 </main>
-<dialog id="lb" onclick="if(event.target===this)this.close()"><img id="lb-img" alt=""><div class="row"><b id="lb-t" style="word-break:break-word"></b><button class="act" style="margin:0" onclick="$('lb').close()">Close</button></div></dialog>
+<dialog id="lb" onclick="if(event.target===this)this.close()" onclose="v3dStop()"><img id="lb-img" alt=""><canvas id="lb-3d" hidden></canvas><div class="row"><b id="lb-t" style="word-break:break-word"></b><span><button class="act" style="margin:0 8px 0 0" id="lb-3b" hidden onclick="v3dToggle()">Turn in 3D</button><button class="act" style="margin:0" onclick="$('lb').close()">Close</button></span></div><div class="msg" id="lb-3m"></div></dialog>
 <dialog id="rs"><div class="lab">Reslice</div><div class="t" style="font-weight:600;word-break:break-word" id="rs-src"></div><div class="msg" id="rs-note"></div>
 <div class="fm"><label>Filament<select id="rs-fil"></select></label><label>Quality<select id="rs-q"></select></label>
 <label>Walls (blank = profile)<input type="number" id="rs-w" min="1" max="10"></label><label>Infill % (blank = profile)<input type="number" id="rs-i" min="0" max="100"></label>
@@ -474,7 +475,53 @@ async function calSave(){const m=$('cam-msg');m.textContent='...';
 $('cal-img').addEventListener('load',calDraw);
 bedLoad();setInterval(()=>{if(curTab==='live'&&document.visibilityState==='visible')bedLoad()},10000);
 const bedBlock=(j,fn)=>`<div class="bedblk"><b>Bed not clear.</b> ${esc(j.error||'')}<br><img src="${esc(j.bed.photo)}?t=${Date.now()}" alt="photo of the bed with the objects boxed" style="max-width:100%;border-radius:10px;margin:6px 0"><br><button class="act go" onclick="${fn}" style="margin:0"><svg class="ic"><use href="#i-play"/></svg>Start anyway</button></div>`;
-function zoom(src,name){if(!src)return;$('lb-img').src=src;$('lb-t').textContent=decodeURIComponent(name||'');$('lb').showModal()}
+function zoom(src,name){if(!src)return;v3dStop();$('lb-img').src=src;$('lb-t').textContent=decodeURIComponent(name||'');
+  const m=String(src).match(/\/api\/job\/([^/?]+)\/preview\.png/);V3.job=m?m[1]:'';$('lb-3b').hidden=!V3.job;$('lb-3b').textContent='Turn in 3D';$('lb-3m').textContent='';$('lb').showModal()}
+/* 3D view: loads only the tapped job's STL, plain WebGL (no library). Drag = turn, wheel/pinch = zoom, double-tap = reset. */
+const V3={job:'',gl:null,on:false};
+function v3dStop(){V3.on=false;if(V3.raf)cancelAnimationFrame(V3.raf);V3.raf=0;$('lb-3d').hidden=true;$('lb-img').hidden=false;$('lb-3b').textContent='Turn in 3D'}
+async function v3dToggle(){if(V3.on){v3dStop();return}
+  const msg=$('lb-3m'),job=V3.job;msg.textContent='Loading model…';
+  try{const r=await fetch('/api/job/'+job+'/model.stl');if(!r.ok)throw new Error('no STL saved for this job');
+    const buf=await r.arrayBuffer();if(V3.job!==job)return;const tri=stlParse(buf);if(!tri.length)throw new Error('empty model');
+    msg.textContent='Drag to turn · scroll or pinch to zoom · double-tap to reset';v3dStart(tri)}
+  catch(e){msg.textContent='3D view: '+e.message}}
+function stlParse(buf){const dv=new DataView(buf),n=buf.byteLength>=84?dv.getUint32(80,true):0;
+  if(n&&84+n*50===buf.byteLength){const p=new Float32Array(n*9);for(let i=0;i<n;i++)for(let k=0;k<9;k++)p[i*9+k]=dv.getFloat32(84+i*50+12+k*4,true);return p}
+  const t=new TextDecoder().decode(buf),v=[],re=/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g;let m;while((m=re.exec(t)))v.push(+m[1],+m[2],+m[3]);return new Float32Array(v)}
+function v3dStart(pos){const cv=$('lb-3d');$('lb-img').hidden=true;cv.hidden=false;
+  const gl=V3.gl||(V3.gl=cv.getContext('webgl',{antialias:true}));if(!gl){$('lb-3m').textContent='3D view: WebGL not available';v3dStop();return}
+  let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(let i=0;i<pos.length;i++){const a=i%3;if(pos[i]<lo[a])lo[a]=pos[i];if(pos[i]>hi[a])hi[a]=pos[i]}
+  const c=[0,1,2].map(a=>(lo[a]+hi[a])/2),R=Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])/2||1,nor=new Float32Array(pos.length);
+  for(let i=0;i<pos.length;i+=9){const ax=pos[i+3]-pos[i],ay=pos[i+4]-pos[i+1],az=pos[i+5]-pos[i+2],bx=pos[i+6]-pos[i],by=pos[i+7]-pos[i+1],bz=pos[i+8]-pos[i+2];
+    let x=ay*bz-az*by,y=az*bx-ax*bz,z=ax*by-ay*bx;const l=Math.hypot(x,y,z)||1;x/=l;y/=l;z/=l;for(let k=0;k<9;k+=3){nor[i+k]=x;nor[i+k+1]=y;nor[i+k+2]=z}}
+  for(let i=0;i<pos.length;i+=3){pos[i]=(pos[i]-c[0])/R;pos[i+1]=(pos[i+1]-c[1])/R;pos[i+2]=(pos[i+2]-c[2])/R}
+  if(!V3.prog){const sh=(t,src)=>{const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);return s},pr=gl.createProgram();
+    gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec3 p,n;uniform mat4 M,P;varying vec3 N;void main(){N=mat3(M)*n;gl_Position=P*M*vec4(p,1.);}'));
+    gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 N;uniform vec3 C;void main(){vec3 n=normalize(N);if(!gl_FrontFacing)n=-n;float d=max(dot(n,normalize(vec3(.4,.6,.8))),0.)*.75+max(dot(n,normalize(vec3(-.6,-.2,.3))),0.)*.2+.22;gl_FragColor=vec4(C*d,1.);}'));
+    gl.linkProgram(pr);V3.prog=pr;V3.bp=gl.createBuffer();V3.bn=gl.createBuffer()}
+  const pr=V3.prog;gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER,V3.bp);gl.bufferData(gl.ARRAY_BUFFER,pos,gl.STATIC_DRAW);let a=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,V3.bn);gl.bufferData(gl.ARRAY_BUFFER,nor,gl.STATIC_DRAW);a=gl.getAttribLocation(pr,'n');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);
+  const col=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().match(/\w\w/g)||['c9','b6','e4'];
+  gl.uniform3fv(gl.getUniformLocation(pr,'C'),col.map(h=>parseInt(h,16)/255));gl.enable(gl.DEPTH_TEST);
+  const reset=()=>{V3.yaw=-0.6;V3.pitch=0.5;V3.dist=3.2};reset();V3.n=pos.length/3;V3.on=true;$('lb-3b').textContent='Show picture';
+  const pts=new Map();let pinch=0;cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY])};
+  cv.onpointerup=cv.onpointercancel=e=>{pts.delete(e.pointerId);pinch=0};
+  cv.onpointermove=e=>{const o=pts.get(e.pointerId);if(!o)return;const now=[e.clientX,e.clientY];
+    if(pts.size===1){V3.yaw+=(now[0]-o[0])*0.01;V3.pitch=Math.max(-1.5,Math.min(1.5,V3.pitch+(now[1]-o[1])*0.01))}
+    pts.set(e.pointerId,now);if(pts.size===2){const [p1,p2]=[...pts.values()],d=Math.hypot(p1[0]-p2[0],p1[1]-p2[1]);if(pinch)V3.dist=Math.max(1.2,Math.min(10,V3.dist*pinch/d));pinch=d}};
+  cv.onwheel=e=>{e.preventDefault();V3.dist=Math.max(1.2,Math.min(10,V3.dist*Math.exp(e.deltaY*0.001)))};cv.ondblclick=reset;
+  const draw=()=>{if(!V3.on)return;const w=cv.clientWidth*devicePixelRatio|0,h=cv.clientHeight*devicePixelRatio|0;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+    gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    const f=1/Math.tan(0.35),asp=w/h||1,zn=0.1,zf=50,P=[f/asp,0,0,0, 0,f,0,0, 0,0,(zf+zn)/(zn-zf),-1, 0,0,2*zf*zn/(zn-zf),0];
+    const cy=Math.cos(V3.yaw),sy=Math.sin(V3.yaw),cp=Math.cos(V3.pitch),sp=Math.sin(V3.pitch);
+    /* Z-up model: yaw spins about Z, pitch tilts the top toward the viewer; column-major */
+    const X=[cy,sp*sy,-cp*sy],Y=[-sy,sp*cy,-cp*cy],Z=[0,cp,sp];
+    const MM=[X[0],X[1],X[2],0, Y[0],Y[1],Y[2],0, Z[0],Z[1],Z[2],0, 0,0,-V3.dist,1];
+    gl.uniformMatrix4fv(gl.getUniformLocation(pr,'M'),false,MM);gl.uniformMatrix4fv(gl.getUniformLocation(pr,'P'),false,P);
+    gl.drawArrays(gl.TRIANGLES,0,V3.n);V3.raf=requestAnimationFrame(draw)};
+  V3.raf=requestAnimationFrame(draw)}
 const mins=m=>{m=Math.round(+m);return m>=60?Math.floor(m/60)+' h '+(m%60)+' min':m+' min'};
 let LOADED={material:'',source:''};
 async function loadFil(){try{LOADED=await (await fetch('/api/filament',{cache:'no-store'})).json()}catch(e){}
