@@ -80,7 +80,7 @@ def test_register_script_web_vs_ondemand():
     assert "-LogonType S4U" in web and "-RunLevel Limited" in web
     assert "-ExecutionTimeLimit ([TimeSpan]::Zero)" in web and "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries" in web
     assert "-MultipleInstances IgnoreNew" in web
-    assert "'-m p3d.winsvc run p3d-web'" in web and r"'C:\Py\pythonw.exe'" in web
+    assert "'-X utf8 -m p3d.winsvc run p3d-web'" in web and r"'C:\Py\pythonw.exe'" in web
     job = winsvc.register_script("p3d-print", "pythonw.exe", "w")
     assert "-Trigger" not in job and "AtStartup" not in job and "-RestartCount" not in job
     assert "-TaskName 'p3d-print'" in job

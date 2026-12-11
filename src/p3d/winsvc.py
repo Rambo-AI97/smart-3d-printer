@@ -116,7 +116,7 @@ def python_exe(windowless=True):
 
 
 def task_action_args(unit):
-    return f"-m p3d.winsvc run {task_name(unit)}"
+    return f"-X utf8 -m p3d.winsvc run {task_name(unit)}"
 
 
 def run_task_cmd(unit):
