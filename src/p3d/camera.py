@@ -1,13 +1,17 @@
-"""USB webcam for the dashboard: pure-Python V4L2 MJPEG capture (no ffmpeg/OpenCV).
+"""USB webcam for the dashboard: pure-Python V4L2 MJPEG capture on Linux, OpenCV (DirectShow) on Windows.
 
 The camera only runs while someone watches: the first viewer starts it, and it
 stops IDLE_STOP seconds after the last frame was asked for (frees USB, no CPU).
-Frames come straight from the camera's own JPEG encoder, so serving costs ~0 CPU.
+Linux: frames come straight from the camera's own JPEG encoder, so serving costs ~0 CPU.
+Windows: `pip install opencv-python-headless`; camera_device must be set to the camera's
+DirectShow number ("1", "cam:1"). Never guessed: index 0 is often the laptop's own webcam.
 """
 from __future__ import annotations
 
+import sys
+
 try:
-    import fcntl          # Linux only (V4L2 ioctl); Windows has no USB-webcam capture here: the camera reports unavailable
+    import fcntl          # Linux only (V4L2 ioctl)
 except ImportError:
     fcntl = None
 import glob
@@ -17,6 +21,22 @@ import select
 import struct
 import threading
 import time
+
+WINDOWS = sys.platform == "win32"
+
+
+def _win_index(configured: str):
+    """'1' / 'cam:1' -> 1; anything else (empty, a /dev path) -> None."""
+    s = str(configured or "").strip().lower().removeprefix("cam:")
+    return int(s) if s.isdigit() else None
+
+
+def _cv2():
+    try:
+        import cv2
+        return cv2
+    except ImportError:
+        return None
 
 IDLE_STOP = 20.0          # seconds without a viewer before the camera turns off
 WARMUP_FRAMES = 8         # first frames after start are dark (auto exposure settles)
@@ -72,7 +92,11 @@ def _fix_jpeg(data: bytes) -> bytes:
 
 
 def find_device(configured: str = "") -> str:
-    """Configured path, else the first USB webcam's capture node, else /dev/video0."""
+    """Configured path, else the first USB webcam's capture node, else /dev/video0.
+    Windows: 'cam:N' only when camera_device names a number and OpenCV is installed."""
+    if WINDOWS:
+        i = _win_index(configured)
+        return f"cam:{i}" if i is not None and _cv2() else ""
     if fcntl is None:
         return ""
     if configured:
@@ -133,8 +157,10 @@ class Camera:
     def _run(self):
         dev = find_device(self.device)
         if not dev:
-            self.error = "no camera found"
+            self.error = "no camera found" + (" (set camera_device to the camera number)" if WINDOWS else "")
             return
+        if WINDOWS:
+            return self._run_win(int(dev.split(":")[1]))
         try:
             fd = os.open(dev, os.O_RDWR | os.O_NONBLOCK)
         except OSError as e:
@@ -196,6 +222,43 @@ class Camera:
             for m in maps:
                 m.close()
             os.close(fd)
+
+    def _run_win(self, index):
+        """DirectShow capture through OpenCV, re-encoded to JPEG (decoded frames, so a little CPU while watched)."""
+        cv2 = _cv2()
+        cap = cv2.VideoCapture(index, cv2.CAP_DSHOW)
+        try:
+            if not cap.isOpened():
+                self.error = f"cannot open camera {index}"
+                return
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+            cap.set(cv2.CAP_PROP_FPS, self.fps)
+            self.error = ""
+            fails = 0
+            while time.monotonic() - self.last_wanted < IDLE_STOP:
+                ok, img = cap.read()
+                if not ok or img is None:
+                    fails += 1
+                    self.error = "camera sent no picture"
+                    if fails > 50:
+                        return
+                    time.sleep(0.2)
+                    continue
+                fails = 0
+                ok, jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                if not ok:
+                    continue
+                self.height, self.width = img.shape[:2]
+                with self._cond:
+                    self.frame = jpg.tobytes()
+                    self.seq += 1
+                    self._cond.notify_all()
+        except Exception as e:
+            self.error = f"camera error: {e}"
+        finally:
+            cap.release()
 
     @staticmethod
     def _buf(index):

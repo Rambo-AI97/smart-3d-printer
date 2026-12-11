@@ -151,14 +151,30 @@ def save(**kw):
     config.write_state(**kw)
 
 
+def keep_awake():
+    """Windows: stop the PC sleeping (idle or battery timer) while this process streams to the printer.
+    The flag belongs to this thread and Windows drops it when the process ends, so no cleanup is needed.
+    Lid close / shutdown / restart are not covered here (power plan + Windows Update policy)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_AWAYMODE_REQUIRED = 0x80000000, 0x00000001, 0x00000040
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED))
+    except Exception:
+        return False
+
+
 def main_cooldown():
     """Standalone: `p3d cooldown` (waits for a running print to end first)."""
+    keep_awake()
     while config.print_running():
         time.sleep(30)
     cooldown(Link())
 
 
 def main(path):
+    keep_awake()   # a sleeping PC would stop the print mid-way
     path = str(pathlib.Path(path).resolve())
     name = pathlib.Path(path).stem
     job_id = pathlib.Path(path).parent.name
