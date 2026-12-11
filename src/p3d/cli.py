@@ -325,11 +325,15 @@ def slice_model(model, quality="standard", filament="pla", supports=False, brim=
         # Bambu printers take a sliced .gcode.3mf over the network; keep a plain .gcode copy for time/grams parsing
         bundle = out / f"{model.stem}.gcode.3mf"
         cmd[cmd.index("--outputdir"):cmd.index("--outputdir")] = ["--export-3mf", bundle.name]  # a bare name: Orca puts it in --outputdir
-    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    rc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
     try:
         res = json.load(open(out / "result.json"))
     except FileNotFoundError:
-        res = {"return_code": -1, "error_string": "Orca wrote no result.json"}
+        if rc == 0 and next(out.glob("*.gcode"), None):   # the Windows build of Orca 2.2 writes no result.json
+            res = {"return_code": 0, "error_string": "Success.", "sliced_plates": [{"id": 1, "warning_message": ""}]}
+            (out / "result.json").write_text(json.dumps(res, indent=4))
+        else:
+            res = {"return_code": -1, "error_string": f"Orca wrote no result.json (exit {rc})"}
     g = next(out.glob("*.gcode"), None)
     if not g and bundle and bundle.exists():
         g = _gcode_from_3mf(bundle, out / "plate.gcode")
