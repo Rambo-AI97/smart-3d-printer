@@ -54,8 +54,10 @@ def checks():
     else:
         yield OK, "printer port", port
         real = os.path.realpath(port)
-        listed, active = config.in_dialout_group()
-        if os.access(real, os.R_OK | os.W_OK):
+        listed, active = config.in_dialout_group() if not config.WINDOWS else (True, True)
+        if config.WINDOWS:   # no dialout group; opening the port here would reset the board (DTR), so it is not probed
+            yield OK, "port permission", f"{port} (Windows: no group needed)"
+        elif os.access(real, os.R_OK | os.W_OK):
             yield OK, "port permission", f"read/write {real}"
         elif listed and not active:
             yield OK, "port permission", "via `sg dialout` (automatic) until your next login"
