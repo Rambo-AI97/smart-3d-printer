@@ -854,8 +854,9 @@ _LEVEL_PROC = [None]
 
 def run_level(args, on_line=None):
     """Run `p3d level ARGS` as a child process, feeding each output line to on_line; returns (exit code, output)."""
+    extra = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if config.WINDOWS else {}   # so Ctrl-Break reaches only it
     pr = subprocess.Popen([sys.executable, "-u", "-m", "p3d", "level", *args], stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True)
+                          stderr=subprocess.STDOUT, text=True, **extra)
     _LEVEL_PROC[0] = pr
     out = []
     try:
@@ -912,7 +913,11 @@ def level_stop():
     pr = _LEVEL_PROC[0]
     if not level_running() or pr is None:
         raise runner.Refuse("no bed check is running")
-    pr.terminate()
+    if config.WINDOWS:   # Windows terminate() is a hard kill (heater stays on): ask level.py to stop itself
+        import signal
+        pr.send_signal(signal.CTRL_BREAK_EVENT)
+    else:
+        pr.terminate()
     for t in _TASKS.values():
         if t.get("kind") == "level" and t["state"] == "running":
             t.update(msg="stopping: heater off...", phase="stopping")

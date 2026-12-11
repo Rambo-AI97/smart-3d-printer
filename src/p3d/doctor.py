@@ -102,6 +102,13 @@ def checks():
     missing, stale = [], []
     for name in service.UNITS:
         f = ud / f"{name}.service"
+        if config.WINDOWS:   # Task Scheduler task + its unit json
+            from . import winsvc
+            if not winsvc.registered(name):
+                missing.append(name)
+            elif not winsvc.unit_file(name).exists() or sys.executable not in winsvc.unit_file(name).read_text(encoding="utf-8"):
+                stale.append(name)
+            continue
         if not f.exists():
             missing.append(name)
         elif sys.executable not in f.read_text():
@@ -121,13 +128,13 @@ def checks():
             ("" if config.unit_active("p3d-web") else " (not the p3d-web service)")
     except Exception:
         yield FAIL, "dashboard", f"nothing on port {c.web_port} -> `p3d install-service` " \
-            "(logs: journalctl --user -u p3d-web)"
+            f"(logs: {config.log_hint('p3d-web')})"
 
     s = config.read_state()
     running = config.print_running()
     if s.get("status") in ("printing", "queued") and not running:
         yield WARN, "job state", f"{s.get('file')} says {s['status']} but no sender runs (crashed?) -> " \
-            "journalctl --user -u p3d-print; the next p3d print resets it"
+            f"{config.log_hint('p3d-print')}; the next p3d print resets it"
     else:
         yield OK, "job state", ("printing " if running else "") + f"{s.get('file') or '-'}: {s.get('status', 'idle')}"
 

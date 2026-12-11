@@ -35,7 +35,7 @@ PRINTED = ("done", "failed", "cancelled")
 PLATES = ("cool", "eng", "hot", "textured", "supertack")
 PLATE_OF = {"Cool Plate": "cool", "Engineering Plate": "eng", "High Temp Plate": "hot", "Smooth PEI Plate": "hot",
             "Textured PEI Plate": "textured", "Supertack Plate": "supertack"}
-SEARCH = [pathlib.Path.home() / "Downloads", pathlib.Path.home() / ".config/OrcaSlicer/log"]
+SEARCH = [pathlib.Path.home() / "Downloads", config.ORCA_DIR / "log"]
 
 
 def to_min(s):

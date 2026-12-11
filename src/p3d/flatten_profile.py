@@ -9,7 +9,7 @@ import json, os, pathlib
 
 from . import config, machines
 
-SYS = pathlib.Path.home() / ".config/OrcaSlicer/system"
+SYS = config.ORCA_DIR / "system"
 OUT = config.CONFIG_DIR / "profiles"
 
 MACHINE = machines.DEFAULT_MODEL
@@ -134,7 +134,7 @@ def fix_machine_generic(d):
 
 def write_gui_filament(key, name):
     """Same calibrated values as an Orca GUI user preset '<KEY> (p3d)', so GUI and CLI slice alike."""
-    gui = pathlib.Path(os.environ.get("P3D_ORCA_USER_DIR") or pathlib.Path.home() / ".config/OrcaSlicer/user/default") / "filament"
+    gui = pathlib.Path(os.environ.get("P3D_ORCA_USER_DIR") or config.ORCA_DIR / "user/default") / "filament"
     gui.mkdir(parents=True, exist_ok=True)
     title = f"{key.upper()} (p3d)"
     d = {"inherits": name, "name": title, "from": "User", "filament_settings_id": [title],

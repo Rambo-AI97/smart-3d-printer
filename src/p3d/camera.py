@@ -6,7 +6,10 @@ Frames come straight from the camera's own JPEG encoder, so serving costs ~0 CPU
 """
 from __future__ import annotations
 
-import fcntl
+try:
+    import fcntl          # Linux only (V4L2 ioctl); Windows has no USB-webcam capture here: the camera reports unavailable
+except ImportError:
+    fcntl = None
 import glob
 import mmap
 import os
@@ -70,6 +73,8 @@ def _fix_jpeg(data: bytes) -> bytes:
 
 def find_device(configured: str = "") -> str:
     """Configured path, else the first USB webcam's capture node, else /dev/video0."""
+    if fcntl is None:
+        return ""
     if configured:
         return configured
     nodes = sorted(glob.glob("/dev/v4l/by-id/*-video-index0"))

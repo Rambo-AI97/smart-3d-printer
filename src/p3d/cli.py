@@ -26,7 +26,7 @@ def cmd_status(a):
         print(json.dumps({"running": run, "stale": stale, "state": s}, indent=1))
         return
     st = s.get("status", "idle")
-    print(f"{st}{' (STALE: sender not running, see journalctl --user -u p3d-print)' if stale else ''}: "
+    print(f"{st}{' (STALE: sender not running, see {config.log_hint("p3d-print")})' if stale else ''}: "
           f"{s.get('file') or 'no job'}")
     if st == "printing":
         print(f"  {s.get('progress')}%  layer {s.get('layer')}/{s.get('total_layers') or '?'}  z {s.get('z')}  "
@@ -218,7 +218,7 @@ def cmd_wait(a):
         else:
             dead_since = dead_since or time.time()
             if time.time() - dead_since > a.grace:
-                sys.exit(f"the sender stopped without a final state for {target} (journalctl --user -u p3d-print)")
+                sys.exit(f"the sender stopped without a final state for {target} ({config.log_hint('p3d-print')})")
         time.sleep(a.interval)
 
 
@@ -246,12 +246,21 @@ def cmd_web(a):
     if ip:
         urls.append(f"http://{ip}:{c.web_port}")
     if not config.unit_active("p3d-web"):
-        if not (service_dir() / "p3d-web.service").exists():
-            sys.exit("dashboard service not installed: p3d install-service  (or p3d web --foreground)")
-        subprocess.run(["systemctl", "--user", "start", "p3d-web"], check=False)
+        if config.WINDOWS:
+            from . import winsvc
+            if not winsvc.registered("p3d-web"):
+                sys.exit("dashboard service not installed: p3d install-service  (or p3d web --foreground)")
+            subprocess.run(winsvc.run_task_cmd("p3d-web"), check=False)
+        else:
+            if not (service_dir() / "p3d-web.service").exists():
+                sys.exit("dashboard service not installed: p3d install-service  (or p3d web --foreground)")
+            subprocess.run(["systemctl", "--user", "start", "p3d-web"], check=False)
     print("\n".join(urls))
     if a.open:
-        subprocess.Popen(["xdg-open", urls[0]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if config.WINDOWS:
+            os.startfile(urls[0])
+        else:
+            subprocess.Popen(["xdg-open", urls[0]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 # ===================== Design =====================
@@ -891,7 +900,7 @@ COMMANDS = {
         ("install-cad", cmd_install_cad, "install the CAD/engineering libraries (build123d, trimesh, ...) into their own venv",
          [A("--force", action="store_true", help="build the venv even if the libraries import in this Python")]),
         ("update", cmd_update, "upgrade p3d (uv tool upgrade, else pipx upgrade)", []),
-        ("install-service", cmd_install_service, "write the systemd user units (web, print, cooldown)",
+        ("install-service", cmd_install_service, "write the systemd user units (Windows: register the Task Scheduler tasks) for web, print, cooldown",
          [A("--no-start", action="store_true", help="write the units but don't start the dashboard")]),
     ],
 }

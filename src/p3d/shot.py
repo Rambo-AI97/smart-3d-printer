@@ -28,7 +28,7 @@ OUT_DIR = None  # resolved per call by _out_dir()
 
 def _font(size):
     for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-              "/usr/share/fonts/TTF/DejaVuSans.ttf"):
+              "/usr/share/fonts/TTF/DejaVuSans.ttf", "C:/Windows/Fonts/arial.ttf"):
         try:
             return ImageFont.truetype(f, size)
         except OSError:

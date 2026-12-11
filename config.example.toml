@@ -66,3 +66,11 @@ event_cmd = ""
 # knowledge_files = [{ id = "rules", title = "Rules", path = "~/notes/printer-rules.md" }]
 # Electricity price for smart-plug cost (docs/plug.md). 0 = no $ shown.
 price_per_kwh = 0.0
+
+# ---- Windows 11 (PowerShell, python.org Python 3.12) ----
+# Config lives in %APPDATA%\p3d\config.toml, data in %LOCALAPPDATA%\p3d. Use forward slashes in paths (or single quotes).
+# `p3d install-service` registers Task Scheduler tasks (p3d-web, p3d-print, p3d-cooldown) instead of systemd units.
+# port = "COM3"
+# orca_slicer = "C:/Program Files/OrcaSlicer/orca-slicer.exe"
+# openscad = "C:/Program Files/OpenSCAD/openscad.exe"
+# The USB webcam (Live tab, bed-clear check) is Linux-only for now: it reports "unavailable" on Windows.

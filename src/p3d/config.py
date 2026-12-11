@@ -17,10 +17,18 @@ import urllib.request
 HOME = pathlib.Path.home()
 PKG = pathlib.Path(__file__).resolve().parent
 PROFILES = PKG / "profiles"
-XDG_CONFIG = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
-XDG_DATA = pathlib.Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
-XDG_STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state"))
-XDG_CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache"))
+WINDOWS = sys.platform == "win32"
+if WINDOWS:   # config in %APPDATA%\p3d, data in %LOCALAPPDATA%\p3d (explicit config.toml / P3D_* paths still win)
+    _APPDATA = pathlib.Path(os.environ.get("APPDATA") or HOME / "AppData/Roaming")
+    _LOCAL = pathlib.Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData/Local")
+    _DEF = {"config": _APPDATA, "data": _LOCAL, "state": _LOCAL / "p3d" / "state-root", "cache": _LOCAL / "cache"}
+else:
+    _DEF = {"config": HOME / ".config", "data": HOME / ".local/share", "state": HOME / ".local/state", "cache": HOME / ".cache"}
+XDG_CONFIG = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", _DEF["config"]))
+XDG_DATA = pathlib.Path(os.environ.get("XDG_DATA_HOME", _DEF["data"]))
+XDG_STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", _DEF["state"]))
+XDG_CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME", _DEF["cache"]))
+ORCA_DIR = (_APPDATA if WINDOWS else HOME / ".config") / "OrcaSlicer"   # Orca's own user/system profile folder
 CONFIG_FILE = pathlib.Path(os.environ.get("P3D_CONFIG", XDG_CONFIG / "p3d/config.toml"))
 CONFIG_DIR = CONFIG_FILE.parent
 
@@ -125,7 +133,7 @@ class Config:
 
     @property
     def state_dir(self):
-        return self._path("P3D_STATE_DIR", None, XDG_STATE / "p3d")
+        return self._path("P3D_STATE_DIR", None, XDG_STATE / "p3d" if not WINDOWS else XDG_DATA / "p3d/state")
 
     @property
     def state(self):
@@ -218,13 +226,17 @@ class Config:
     @property
     def scad(self):
         _x_auth()
+        if WINDOWS:
+            return _tool(self.raw.get("openscad")) or shutil.which("openscad") or next(
+                (str(p) for r in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")) if r
+                 for p in [pathlib.Path(r) / "OpenSCAD/openscad.exe"] if p.is_file()), "")
         return _tool(self.raw.get("openscad")) or shutil.which("openscad") or ""
 
 
 def _x_auth():
     """OpenSCAD PNG export needs the X server. A process started outside the desktop login (systemd-run, ssh)
     has DISPLAY but no XAUTHORITY -> empty PNG + segfault. Pick up GNOME's Xwayland auth file (new name each boot)."""
-    if os.environ.get("XAUTHORITY"):
+    if os.environ.get("XAUTHORITY") or WINDOWS:
         return
     import glob
     auth = sorted(glob.glob(f"/run/user/{os.getuid()}/.mutter-Xwaylandauth.*"), key=os.path.getmtime)
@@ -243,14 +255,27 @@ def _tool(v):
     if not v:
         return ""
     p = os.path.expanduser(v)
-    return p if os.path.isfile(p) and os.access(p, os.X_OK) else (shutil.which(v) or "")
+    return p if os.path.isfile(p) and (WINDOWS or os.access(p, os.X_OK)) else (shutil.which(v) or "")
 
 
 def find_ports():
+    if WINDOWS:
+        try:
+            from serial.tools import list_ports
+            return sorted(p.device for p in list_ports.comports())
+        except Exception:
+            return []
     return sorted(glob.glob("/dev/serial/by-id/*")) or sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*"))
 
 
 def find_orca():
+    if WINDOWS:
+        roots = [os.environ.get(k) for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")]
+        for c in (shutil.which("orca-slicer"), *[pathlib.Path(r) / "OrcaSlicer/orca-slicer.exe" for r in roots if r],
+                  *[pathlib.Path(r) / "Programs/OrcaSlicer/orca-slicer.exe" for r in roots if r]):
+            if c and pathlib.Path(c).is_file():
+                return str(c)
+        return ""
     for c in (shutil.which("orca-slicer"), shutil.which("OrcaSlicer"), HOME / "orca-slicer",
               *sorted(glob.glob(str(HOME / "Applications/*rca*licer*.AppImage"))),
               *sorted(glob.glob(str(HOME / "*rca*licer*.AppImage")))):
@@ -373,7 +398,7 @@ def story(title, msg, tags="printer"):
         import shlex
         t = title.lower()
         level = "error" if ("fail" in t or "not started" in t) else "warn" if tags in ("warning", "stop_sign") else "info"
-        subprocess.run([os.path.expanduser(x) for x in shlex.split(cmd)], timeout=15, capture_output=True, text=True,
+        subprocess.run([os.path.expanduser(x.strip('"')) for x in shlex.split(cmd, posix=not WINDOWS)], timeout=15, capture_output=True, text=True,
                        input=json.dumps({"title": title, "msg": msg, "level": level, "tags": tags}))
     except Exception:
         return
@@ -412,7 +437,7 @@ def speak(text):
 
 def desktop_notify(title, msg):
     """notify-send on this PC (best effort)."""
-    if os.environ.get("P3D_NO_NOTIFY") or not shutil.which("notify-send"):
+    if os.environ.get("P3D_NO_NOTIFY") or WINDOWS or not shutil.which("notify-send"):   # Windows: ntfy only, no desktop toast
         return
     try:
         subprocess.run(["notify-send", title, msg], timeout=10, capture_output=True)
@@ -453,6 +478,8 @@ def web_base():
 
 def in_dialout_group():
     """(listed in /etc/group, active in this process)."""
+    if WINDOWS:
+        return False, False   # no dialout group: COM ports need no group
     import grp
     try:
         g = grp.getgrnam("dialout")
@@ -465,7 +492,7 @@ def in_dialout_group():
 def reexec_with_dialout():
     """If the port isn't accessible yet because the group isn't active until next login, re-run under `sg dialout`."""
     port = get().port
-    if not port or os.access(port, os.R_OK | os.W_OK) or os.environ.get("P3D_SG"):
+    if WINDOWS or not port or os.access(port, os.R_OK | os.W_OK) or os.environ.get("P3D_SG"):
         return
     listed, active = in_dialout_group()
     if listed and not active and shutil.which("sg"):
@@ -480,6 +507,8 @@ def open_serial(timeout=1):
     c = get()
     if not c.port:
         sys.exit("no printer port found: plug in USB, power on, then `p3d setup` or `p3d doctor`")
+    if WINDOWS:   # a COM port is always exclusive; pyserial's exclusive= is POSIX only
+        return serial.Serial(c.port, c.baud, timeout=timeout)
     return serial.Serial(c.port, c.baud, timeout=timeout, exclusive=True)
 
 
@@ -503,7 +532,18 @@ def write_state(**kw):
     os.replace(tmp, st)
 
 
+def log_hint(unit):
+    """Where to read the log of a background unit."""
+    if WINDOWS:
+        from . import winsvc
+        return f"log file {winsvc.log_file(unit)}"
+    return f"journalctl --user -u {unit}"
+
+
 def unit_active(unit):
+    if WINDOWS:
+        from . import winsvc
+        return winsvc.is_active(unit)
     try:
         r = subprocess.run(["systemctl", "--user", "is-active", unit], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):

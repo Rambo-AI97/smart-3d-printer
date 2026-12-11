@@ -1,4 +1,4 @@
-"""systemd user units for p3d: p3d-web (dashboard), p3d-print (one job), p3d-cooldown. `p3d install-service`."""
+"""systemd user units (Windows: Task Scheduler tasks, see winsvc.py) for p3d: p3d-web (dashboard), p3d-print (one job), p3d-cooldown. `p3d install-service`."""
 import os
 import shlex
 import shutil
@@ -15,6 +15,9 @@ UNITS = {
 
 
 def unit_dir():
+    if config.WINDOWS:
+        from . import winsvc
+        return winsvc.units_dir()
     return config.XDG_CONFIG / "systemd/user"
 
 
@@ -46,6 +49,11 @@ def render(name):
 
 
 def install(start=True):
+    if config.WINDOWS:
+        from . import winsvc
+        winsvc.install(start_web=start, print_running=config.print_running())
+        print(f"dashboard: http://localhost:{config.get().web_port}  (p3d web shows the phone URL)")
+        return
     d = unit_dir()
     d.mkdir(parents=True, exist_ok=True)
     for name in UNITS:

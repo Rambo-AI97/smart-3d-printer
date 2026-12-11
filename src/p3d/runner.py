@@ -22,6 +22,9 @@ class BedNotClear(Refuse):
 
 
 def service_dir():
+    if config.WINDOWS:
+        from . import winsvc
+        return winsvc.units_dir()
     return config.XDG_CONFIG / "systemd/user"
 
 
@@ -29,6 +32,13 @@ def start_unit(unit, args):
     """Run `python -m p3d.sender ARGS` (p3d.netsender for network printers) as a systemd user service (survives the terminal)."""
     if unit == "p3d-print" and str(config.get().printer_type or "marlin").lower() != "marlin":
         args = ["-m", "p3d.netsender", *args]
+    if config.WINDOWS:   # Task Scheduler task `<unit>` (registered by `p3d install-service`)
+        from . import winsvc
+        try:
+            winsvc.start(unit, args)
+        except RuntimeError as e:
+            raise subprocess.CalledProcessError(1, unit, stderr=str(e))
+        return
     if (service_dir() / f"{unit}.service").exists():
         subprocess.run(["systemctl", "--user", "reset-failed", unit], capture_output=True)
         subprocess.run(["systemctl", "--user", "start", "--no-block", unit], check=True)
@@ -69,7 +79,11 @@ def end_cooldown_if_idle():
     """After a job the p3d-print unit stays active for the cooldown (heaters already off): stop it so a new print can start.
     Returns True if a cooldown was stopped. A running/heating job is never touched."""
     if config.print_running() and not config.print_cancellable():
-        subprocess.run(["systemctl", "--user", "stop", "p3d-print"], capture_output=True, timeout=60)
+        if config.WINDOWS:
+            from . import winsvc
+            winsvc.stop("p3d-print")
+        else:
+            subprocess.run(["systemctl", "--user", "stop", "p3d-print"], capture_output=True, timeout=60)
         for _ in range(20):
             if not config.print_running():
                 return True
@@ -86,7 +100,7 @@ def start(gcode, force=False, pause_at=(), confirm_z=False, stop_cooldown=False)
             pass
         else:
             raise Refuse("a print is already running (p3d status)" if config.print_cancellable()
-                         else "the previous job is cooling down: heaters are off, `systemctl --user stop p3d-print` then print")
+                         else f"the previous job is cooling down: heaters are off, `{STOP_COOLDOWN_HINT}` then print")
     if pause_at:
         from . import printers
         if not printers.backend_class(printers.printer_type()).LAYERS:
@@ -281,7 +295,9 @@ def _queue_next(force, notify, bed_ok):
 
 # ---- retry the last real job (dashboard button, `p3d retry`) ----
 
-SCRATCH_DIRS = ("/tmp/",)  # throw-away jobs are never retried
+SCRATCH_DIRS = ("/tmp/",) if not config.WINDOWS else (
+    str(pathlib.Path(__import__("tempfile").gettempdir())).lower().replace("\\", "/").rstrip("/") + "/",)  # throw-away jobs are never retried
+STOP_COOLDOWN_HINT = "systemctl --user stop p3d-print" if not config.WINDOWS else "schtasks /End /TN p3d-print"
 NOT_REPRINTABLE = ("purge", "calib", "temp_tower", "retraction", "flow", "firstlayer")
 
 
@@ -294,7 +310,7 @@ def last_reprintable():
         return None
     for r in reversed(rows):
         f, n = r.get("file", ""), r.get("name", "")
-        if not f or f.startswith(SCRATCH_DIRS) or n.startswith(NOT_REPRINTABLE):
+        if not f or (f.lower().replace("\\", "/") if config.WINDOWS else f).startswith(SCRATCH_DIRS) or n.startswith(NOT_REPRINTABLE):
             continue
         if os.path.exists(f):
             return {"name": n, "file": f, "est_min": r.get("est_min") or "", "status": r.get("status", "")}

@@ -173,7 +173,9 @@ def main(show_only=False, bed=0, soak_min=None, adjust=False):
         def stop(*_):
             ser.write(b"M108\n")   # emergency parser: break a heat-up wait now
             raise Stopped()
-        signal.signal(signal.SIGTERM, stop)
+        _STOP_SIG = getattr(signal, "SIGBREAK", None) if sys.platform == "win32" else signal.SIGTERM   # Windows: Ctrl-Break
+        if _STOP_SIG is not None:
+            signal.signal(_STOP_SIG, stop)
         try:
             if bed:
                 now = bed_temp(ser)
@@ -212,7 +214,8 @@ def main(show_only=False, bed=0, soak_min=None, adjust=False):
             print("Stopped. Bed heater off (a probe pass already running finishes first, up to 2 min).", flush=True)
             sys.exit(3)
         finally:
-            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            if _STOP_SIG is not None:
+                signal.signal(_STOP_SIG, signal.SIG_DFL)
             if bed:
                 try:
                     talk(ser, "M140 S0", wait=10)

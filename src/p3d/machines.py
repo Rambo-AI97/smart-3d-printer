@@ -52,7 +52,7 @@ def roots():
 def extract_profiles(orca=None):
     """Pull resources/profiles out of the Orca AppImage into the cache dir (no GUI start). Returns the tree or None."""
     orca = orca or config.get().orca
-    if not orca:
+    if not orca or config.WINDOWS:   # the Windows installer ships resources/profiles next to the exe: nothing to extract
         return None
     dest = config.XDG_CACHE / "p3d/orca-profiles"
     dest.mkdir(parents=True, exist_ok=True)

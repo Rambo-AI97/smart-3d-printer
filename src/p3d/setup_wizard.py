@@ -41,7 +41,8 @@ def write(values):
               if v not in ("", None) and (v != [] or k in ALWAYS_WRITE)]
     config.CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     config.CONFIG_FILE.write_text("\n".join(lines) + "\n")
-    os.chmod(config.CONFIG_FILE, 0o600)   # holds API keys / access codes
+    if not config.WINDOWS:
+        os.chmod(config.CONFIG_FILE, 0o600)   # holds API keys / access codes
 
 
 def _num(x):

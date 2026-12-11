@@ -26,7 +26,7 @@ def venv_dir():
 
 
 def venv_python(root=None):
-    return (root or venv_dir()) / "bin/python"
+    return (root or venv_dir()) / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 
 
 def importable(*mods):
