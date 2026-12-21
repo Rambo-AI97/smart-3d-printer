@@ -283,3 +283,9 @@ def watch_ping(photo, name, layer, why, pausing=False):
     msg = f"{name}: layer {layer}. {why}." + (" The print pauses at the next layer change." if pausing else " Look at the photo.")
     return config.notify("Hephaestus: Possible print failure", msg, "warning", urgent=True, attach=photo,
                          actions=f"http, Pause, {_base()}/api/pause, method=POST; http, Cancel, {_base()}/api/cancel, method=POST")
+
+
+def dark_ping(photo, name, layer):
+    """The failure watch cannot see the bed (dark room). Once per job, camera_watch = alert | pause only."""
+    return config.notify("Hephaestus: Camera can't see the print", f"{name}: layer {layer}. The camera picture is too dark "
+                         "for the failure watch. Turn a light on near the printer.", "camera", attach=photo)

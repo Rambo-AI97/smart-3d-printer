@@ -26,6 +26,7 @@ MM = 1.0                  # bed-map resolution of the watch (thin strands need f
 SPECKLE_MM2 = 40.0        # outside blobs smaller than this are ignored
 STRAY_MM2 = 400.0         # outside area that is worth a point
 BIG_MM2 = 1500.0
+DARK_RUN = 3              # this many dark frames in a row -> one "camera can't see" ping per job (alert/pause mode)
 _warned = [False]
 
 
@@ -128,6 +129,7 @@ class Watcher:
         self.peak_presence = 0.0
         self.grow_run = self.gone_run = 0
         self.alerted = False
+        self.dark_run, self.dark_pinged = 0, False
         self.empty = None
         self.cal = geom.load_calibration() if not self.gantry() else None
 
@@ -268,6 +270,13 @@ class Watcher:
                 ask.log("watch", {"job": self.job_id, "layer": layer, "points": row.get("points")}, ans, row["verdict"])
             with open(watch_file(self.job_dir), "a") as f:
                 f.write(json.dumps(row) + "\n")
+            dark = any("too dark" in r for r in row["reasons"])
+            self.dark_run = self.dark_run + 1 if dark else 0
+            if m in ("alert", "pause") and self.dark_run >= DARK_RUN and not self.dark_pinged:
+                # 2026-12-14 hook v3: every frame was black in a dark room, so the watch could not see the failure
+                self.dark_pinged = True
+                from .. import camshots
+                camshots.dark_ping(path, self.name, layer)
             if m in ("alert", "pause") and row["verdict"] == "fail" and not self.alerted:
                 self.alerted = True
                 self._act(m, path, row)

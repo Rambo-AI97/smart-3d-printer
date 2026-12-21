@@ -32,6 +32,11 @@ SPARSE_SHARE = 0.60         # sparse infill + inner walls share of filament
 # Rule 7: tall part on several small first-layer islands (Gridfinity feet: gf_bathroom, gf_paste_tulip came loose)
 ISLAND_SMALL_MM2 = 2000.0
 ISLAND_TALL_MM = 25.0
+# Rule 8: big flat part (monstera_banana_hook v2/v3, 134x188 mm: cancelled on layers 2 and 9, edges lifting on a tilted bed)
+BIG_SIDE_MM = 120.0
+FIRST_LAYER_SLOW = 30.0     # mm/s; above this a big first layer has less time to bond
+# Rule 9: whole-bed mesh span (docs/data.md: 0.30 good, 0.60 usable)
+MESH_SPAN_USABLE = 0.60
 
 
 def _num(v, default=None):
@@ -125,6 +130,26 @@ def advise(info):
     if len(isl) >= 2 and z and z > ISLAND_TALL_MM and min(isl) < ISLAND_SMALL_MM2:
         out.append(f"first layer is {len(isl)} separate islands (smallest {min(isl):.0f} mm2) under a {z:.0f} mm tall part "
                    "-> merge the feet into one base pad in the model (hull), and --brim")
+    # 8 big flat part: corners and thin tips lift
+    if fp:
+        big = max(fp[2] - fp[0], fp[3] - fp[1])
+        if big >= BIG_SIDE_MM:
+            fixes = []
+            if not _has_brim(info):
+                fixes.append("--brim (mouse ears under thin tips)")
+            fl = _num(info.get("initial_layer_speed"))
+            if fl and fl > FIRST_LAYER_SLOW:
+                fixes.append(f"first layer {FIRST_LAYER_SLOW:.0f} mm/s or slower (now {fl:.0f})")
+            fixes.append("re-level hot (p3d level --hot) right before")
+            out.append(f"big flat part ({big:.0f} mm across): edges and thin tips lift and catch the nozzle -> " + ", ".join(fixes))
+    # 9 the bed itself is out of shape
+    grid = info.get("mesh")
+    if grid:
+        vals = [v for r in grid for v in r]
+        span = max(vals) - min(vals)
+        if span > MESH_SPAN_USABLE:
+            out.append(f"bed mesh span {span:.2f} mm (over {MESH_SPAN_USABLE:.2f} = usable) -> square the X gantry "
+                       "(both ends level), then p3d level --hot")
     return out
 
 

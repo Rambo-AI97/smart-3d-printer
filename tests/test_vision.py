@@ -245,6 +245,20 @@ def test_alert_pings_once_with_pause_button_and_pause_mode_pauses(calibrated, tm
         assert len(sent) == 1 and "Pause" in sent[0][1]["actions"] and sent[0][1]["attach"] and len(paused) == n_pause
 
 
+def test_dark_room_pings_once_in_alert_mode_only(calibrated, tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.setattr(config, "notify", lambda *a, **k: sent.append(a))
+    (tmp_path / "cam").mkdir()
+    for mode, n in (("shadow", 0), ("alert", 1)):
+        sent.clear()
+        config.get().raw["camera_watch"] = mode
+        w = watch.Watcher(tmp_path, CMDS, LAYER_AT, LAYER_Z, "hook", "job1")
+        for L in range(1, 7):
+            w.on_frame(jpeg_to(tmp_path, L, gain=0.05), L, PARK)
+        assert len(sent) == n and (not n or "too dark" in sent[0][1])
+    config.get().raw["camera_watch"] = "shadow"
+
+
 def test_off_writes_nothing_and_errors_are_swallowed(calibrated, tmp_path):
     config.get().raw["camera_watch"] = "off"
     w = watch.Watcher(tmp_path, CMDS, LAYER_AT, LAYER_Z)
