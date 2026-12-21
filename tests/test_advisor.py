@@ -93,3 +93,19 @@ def test_small_feet_islands_flagged():
     base = {"max_z": "48", "brim_type": "outer_only", "brim_width": "5"}
     assert any("islands" in a for a in advise({**base, "islands": [1365, 1365]}))
     assert not any("islands" in a for a in advise({**base, "islands": [2919]}))
+
+
+def test_big_flat_part_flags_lifting_edges():
+    hook = (43, 16, 177, 204)        # monstera_banana_hook v3: 134 x 188 mm, 34 mm tall
+    r = [x for x in a(footprint=hook, max_z=34, initial_layer_speed="50") if "big flat part" in x]
+    assert len(r) == 1 and "--brim" in r[0] and "30 mm/s" in r[0] and "level" in r[0]
+    r = [x for x in a(footprint=hook, max_z=34, brim_type="outer_only", initial_layer_speed="20") if "big flat part" in x]
+    assert len(r) == 1 and "--brim" not in r[0] and "mm/s" not in r[0]
+    assert not any("big flat part" in x for x in a())
+
+
+def test_bed_mesh_span_over_usable():
+    grid = [[-0.6, 0.0, 0.2, 0.4]] * 4      # left low, right high (Ender-3 V3 SE, 2026-12-13)
+    r = [x for x in a(mesh=grid) if "mesh span" in x]
+    assert len(r) == 1 and "1.00" in r[0] and "gantry" in r[0]
+    assert not any("mesh span" in x for x in a(mesh=[[-0.2, 0.0, 0.1, 0.25]] * 4))

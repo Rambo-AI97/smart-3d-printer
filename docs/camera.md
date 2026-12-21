@@ -94,6 +94,7 @@ at capture; park-shot frames are best because the head is out of the way):
 On suspect/fail frames the local model gets a yes/no question; its answer is stored in the row and in `model_log.jsonl`.
 Modes (`camera_watch`): `shadow` default, logs only, never pings or pauses. `alert`: one ping per job with the photo and Pause/Cancel buttons on the first
 `fail`. `pause`: the same ping and the existing pause request (the print stops at the next layer change). `off`: nothing.
+In `alert` and `pause`, 3 dark frames in a row (dark room) send one "Camera can't see the print" ping per job: turn a light on.
 `p3d cam watch-report [JOB|--all]` lists per job the verdict counts against the job's rating, issue tags and status in print_log (read-only) as
 hit / miss / false alarm / ok / unrated, with totals. Enable `alert` when false alarms stay near zero over about 10 rated prints.
 The dashboard camera card shows `Watch: ok (shadow, layer N)  |  Bed: clear (14:03)` under the picture.
